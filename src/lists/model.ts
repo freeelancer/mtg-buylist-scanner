@@ -8,7 +8,7 @@ export interface Entry {
   quantity: number;
   /** The printing was a best guess. */
   uncertain: boolean;
-  /** Several artworks were possible, so the user must pick one first. */
+  /** The artwork itself was a guess, not just the set or finish. */
   artUnknown: boolean;
 }
 

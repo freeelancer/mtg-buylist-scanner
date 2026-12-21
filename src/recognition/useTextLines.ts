@@ -3,15 +3,20 @@ import { Platform } from 'react-native';
 import { CommonResolutions, useFrameOutput } from 'react-native-vision-camera';
 import { type Text, useTextRecognition } from 'react-native-vision-camera-ocr-plus';
 import { scheduleOnRN } from 'react-native-worklets';
+import type { Bitmap } from './artMatch';
 import type { TextLine } from './evidence';
+import { shrinkFrame } from './shrinkFrame';
 
 export interface TextSample {
   lines: TextLine[];
-  /** Size of the camera image that was read, e.g. "1920x1440 right". */
-  frame: string;
+  /** Small upright copy of the camera image, for comparing artwork. Missing when it could not be read. */
+  photo?: Bitmap;
+  /** Camera pixels per photo pixel. */
+  scale: number;
 }
 
 const SAMPLE_MS = 250;
+const PHOTO_WIDTH = 270;
 /** Kept outside the hook: a new object would create a new recognizer. */
 const OCR_OPTIONS = { language: 'latin', frameSkipThreshold: 3 } as const;
 
@@ -23,7 +28,7 @@ export function useTextLines(onSample: (sample: TextSample) => void, onError: (m
   const { recognizer } = useTextRecognition(OCR_OPTIONS);
 
   const onFrame = useMemo(() => {
-    const deliver = (text: Text, frame: string) => {
+    const deliver = (text: Text, photo: Bitmap | undefined, scale: number) => {
       const lines = text.blocks.flatMap((b) =>
         b.lines.map(({ lineText, lineFrame: f }) => ({
           text: lineText,
@@ -33,7 +38,7 @@ export function useTextLines(onSample: (sample: TextSample) => void, onError: (m
           h: f.height,
         })),
       );
-      onSample({ lines, frame });
+      onSample({ lines, photo, scale });
     };
     return (frame: Parameters<NonNullable<Parameters<typeof useFrameOutput>[0]['onFrame']>>[0]) => {
       'worklet';
@@ -50,7 +55,25 @@ export function useTextLines(onSample: (sample: TextSample) => void, onError: (m
         const now = Date.now();
         if (result && now - (memory.lastTextSample ?? 0) >= SAMPLE_MS) {
           memory.lastTextSample = now;
-          scheduleOnRN(deliver, result, `${frame.width}x${frame.height} ${frame.orientation}`);
+          const sideways = frame.orientation === 'left' || frame.orientation === 'right';
+          const scale = (sideways ? frame.height : frame.width) / PHOTO_WIDTH;
+          let photo: Bitmap | undefined;
+          if (result.blocks.length > 0 && frame.hasPixelBuffer && !frame.isPlanar) {
+            try {
+              photo = shrinkFrame(
+                new Uint8Array(frame.getPixelBuffer()),
+                frame.width,
+                frame.height,
+                frame.bytesPerRow,
+                frame.orientation,
+                frame.pixelFormat === 'rgb-bgra-8-bit',
+                PHOTO_WIDTH,
+              );
+            } catch {
+              // Scanning still works from the text alone.
+            }
+          }
+          scheduleOnRN(deliver, result, photo, scale);
         }
       } catch (e) {
         scheduleOnRN(onError, String(e));

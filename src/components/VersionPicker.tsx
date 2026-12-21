@@ -1,107 +1,94 @@
 import { Image } from 'expo-image';
 import { useMemo, useState } from 'react';
-import { FlatList, Modal, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { FlatList, Modal, Pressable, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
+import { cardImage } from '../catalog/cardImage';
 import { formatPrice, priceOf } from '../lists/model';
-import { distinctArts, type Version, versionsWithArt } from '../recognition/rankPrintings';
+import { type Version, versionsWithArt } from '../recognition/rankPrintings';
 import type { BuyPrices, Finish, Printing } from '../types';
 import { Button } from './Button';
-import { colors, thumbnail } from './theme';
+import { CardZoom } from './CardZoom';
+import { colors } from './theme';
 
 interface Props {
   printings: Printing[];
   selected: { uuid: string; finish: Finish };
-  /** Start by asking for the artwork, because the scan could not tell. */
-  askArt: boolean;
   prices?: Map<string, BuyPrices>;
   onPick: (version: { uuid: string; finish: Finish }) => void;
   onClose: () => void;
 }
 
-/** Lists every version with the scanned card's artwork, or lets the user pick the artwork. */
-export function VersionPicker({ printings, selected, askArt, prices, onPick, onClose }: Props) {
-  const [artId, setArtId] = useState(askArt ? undefined : printings.find((p) => p.uuid === selected.uuid)?.artId);
-  const [filter, setFilter] = useState('');
-  const arts = useMemo(() => {
-    const wanted = filter.trim().toLowerCase();
-    return distinctArts(printings.filter((p) => !wanted || p.setCode.toLowerCase() === wanted || p.setName.toLowerCase().includes(wanted)));
-  }, [printings, filter]);
-  const versions = useMemo(() => (artId === undefined ? [] : versionsWithArt(printings, artId)), [printings, artId]);
-
+/** Every version with the scanned card's artwork, as pictures; foil and non-foil apart. */
+export function VersionPicker({ printings, selected, prices, onPick, onClose }: Props) {
+  const [foil, setFoil] = useState(selected.finish !== 'nonfoil');
+  const [everyArt, setEveryArt] = useState(false);
+  const [zoomed, setZoomed] = useState<Version>();
+  const { regular, shiny } = useMemo(() => {
+    const artId = printings.find((p) => p.uuid === selected.uuid)?.artId;
+    const all =
+      everyArt || artId === undefined
+        ? printings.flatMap((printing) => printing.finishes.map((finish) => ({ printing, finish })))
+        : versionsWithArt(printings, artId);
+    return { regular: all.filter((v) => v.finish === 'nonfoil'), shiny: all.filter((v) => v.finish !== 'nonfoil') };
+  }, [printings, selected.uuid, everyArt]);
+  const versions = foil ? shiny : regular;
   const pick = ({ printing, finish }: Version) => onPick({ uuid: printing.uuid, finish });
-  const pickArt = (id: number) => {
-    const options = versionsWithArt(printings, id);
-    if (options.length === 1) pick(options[0]);
-    else setArtId(id);
-  };
 
   return (
-    <Modal animationType="slide" onRequestClose={onClose}>
+    <Modal animationType="slide" onRequestClose={() => (zoomed ? setZoomed(undefined) : onClose())}>
       <SafeAreaProvider>
         <SafeAreaView style={styles.screen}>
-          <View style={styles.header}>
-            <Text style={styles.title} accessibilityRole="header">
-              {artId === undefined ? 'Which artwork?' : 'Which version?'}
-            </Text>
-            <Button label="Close" onPress={onClose} />
-          </View>
-          {artId === undefined ? (
+          {zoomed && <CardZoom printing={zoomed.printing} onChoose={() => pick(zoomed)} onClose={() => setZoomed(undefined)} />}
+          {/* Hidden rather than removed while zoomed, so the list keeps its place. */}
+          <View style={zoomed ? styles.hidden : styles.fill}>
+            <View style={styles.header}>
+              <Text style={styles.title} accessibilityRole="header">
+                Which version?
+              </Text>
+              <Button label="Close" onPress={onClose} />
+            </View>
+            <View style={styles.toggle}>
+              <Button label={`Non-foil (${regular.length})`} selected={!foil} onPress={() => setFoil(false)} />
+              <Button label={`Foil (${shiny.length})`} selected={foil} onPress={() => setFoil(true)} />
+            </View>
             <FlatList
-              key="arts"
-              data={arts}
-              numColumns={3}
-              keyExtractor={(p) => String(p.artId)}
-              keyboardShouldPersistTaps="handled"
-              ListHeaderComponent={
-                <TextInput
-                  style={styles.filter}
-                  value={filter}
-                  onChangeText={setFilter}
-                  placeholder="Filter by set name or code"
-                  placeholderTextColor={colors.muted}
-                  accessibilityLabel="Filter by set"
-                  autoCorrect={false}
-                />
-              }
-              ListEmptyComponent={<Text style={styles.muted}>No artwork from that set.</Text>}
-              renderItem={({ item }) => (
-                <Pressable accessibilityRole="button" accessibilityLabel={`${item.setName}, art by ${item.artist}`} style={styles.art} onPress={() => pickArt(item.artId)}>
-                  <Image source={thumbnail(item.scryfallId)} style={styles.artImage} contentFit="contain" recyclingKey={item.uuid} />
-                  <Text style={styles.muted} numberOfLines={1}>
-                    {item.setCode} {item.year}
-                  </Text>
-                </Pressable>
-              )}
-            />
-          ) : (
-            <FlatList
-              key="versions"
+              key={foil ? 'foil' : 'nonfoil'}
               data={versions}
               keyExtractor={(v) => `${v.printing.uuid}|${v.finish}`}
-              ListFooterComponent={<Button label="My card has different artwork" onPress={() => setArtId(undefined)} />}
+              initialNumToRender={6}
+              windowSize={5}
+              ListEmptyComponent={<Text style={styles.empty}>This card has no {foil ? 'foil' : 'non-foil'} version{everyArt ? '' : ' with this artwork'}.</Text>}
+              ListFooterComponent={
+                <View style={styles.footer}>
+                  <Button
+                    label={everyArt ? 'Show only the scanned artwork' : 'Not my card? Show every version'}
+                    onPress={() => setEveryArt((e) => !e)}
+                  />
+                </View>
+              }
               renderItem={({ item }) => {
                 const { printing: p, finish } = item;
                 const price = prices && priceOf(prices, { uuid: p.uuid, finish });
                 const isSelected = p.uuid === selected.uuid && finish === selected.finish;
                 return (
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityState={{ selected: isSelected }}
-                    style={[styles.version, isSelected && styles.selected]}
-                    onPress={() => pick(item)}
-                  >
-                    <View style={styles.grow}>
+                  <View style={[styles.version, isSelected && styles.selected]}>
+                    <Pressable accessibilityRole="imagebutton" accessibilityLabel={`Enlarge ${p.setName} ${p.number}`} onPress={() => setZoomed(item)}>
+                      <Image source={cardImage(p.scryfallId, 'normal')} style={styles.image} contentFit="contain" recyclingKey={p.uuid} />
+                    </Pressable>
+                    <Pressable accessibilityRole="button" accessibilityState={{ selected: isSelected }} style={styles.details} onPress={() => pick(item)}>
+                      <Text style={styles.name}>{p.setName}</Text>
                       <Text style={styles.text}>
-                        {p.setName} #{p.number}
+                        {p.setCode} #{p.number}, {p.year}
                       </Text>
-                      <Text style={styles.muted}>{[p.setCode, p.year, finish, p.label].filter(Boolean).join(', ')}</Text>
-                    </View>
-                    <Text style={styles.text}>{price !== undefined ? formatPrice(price) : prices ? 'Not buying' : ''}</Text>
-                  </Pressable>
+                      <Text style={styles.muted}>{[finish === 'etched' ? 'etched foil' : '', p.label].filter(Boolean).join(', ')}</Text>
+                      <Text style={styles.name}>{price !== undefined ? formatPrice(price) : prices ? 'Not buying' : ''}</Text>
+                      <Text style={styles.muted}>{isSelected ? 'Current version' : 'Tap here to choose'}</Text>
+                    </Pressable>
+                  </View>
                 );
               }}
             />
-          )}
+          </View>
         </SafeAreaView>
       </SafeAreaProvider>
     </Modal>
@@ -110,14 +97,18 @@ export function VersionPicker({ printings, selected, askArt, prices, onPick, onC
 
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.background, paddingHorizontal: 12 },
+  fill: { flex: 1 },
+  hidden: { display: 'none' },
   header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingVertical: 8 },
+  toggle: { flexDirection: 'row', gap: 8, paddingBottom: 8 },
   title: { color: colors.text, fontSize: 20, fontWeight: '700' },
-  text: { color: colors.text, fontSize: 15 },
+  name: { color: colors.text, fontSize: 16, fontWeight: '600' },
+  text: { color: colors.text, fontSize: 14 },
   muted: { color: colors.muted, fontSize: 13 },
-  grow: { flex: 1 },
-  filter: { minHeight: 44, borderRadius: 10, paddingHorizontal: 12, marginBottom: 8, backgroundColor: colors.control, color: colors.text, fontSize: 16 },
-  art: { width: '33.33%', padding: 4, alignItems: 'center' },
-  artImage: { width: '100%', aspectRatio: 63 / 88 },
-  version: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 12, borderRadius: 10, marginBottom: 6, backgroundColor: colors.surface },
-  selected: { borderWidth: 2, borderColor: colors.text },
+  empty: { color: colors.text, fontSize: 15, padding: 24, textAlign: 'center' },
+  footer: { paddingVertical: 12 },
+  version: { flexDirection: 'row', gap: 12, padding: 8, borderRadius: 12, marginBottom: 8, backgroundColor: colors.surface, borderWidth: 2, borderColor: colors.surface },
+  selected: { borderColor: colors.text },
+  image: { width: 140, aspectRatio: 63 / 88, borderRadius: 7 },
+  details: { flex: 1, justifyContent: 'center', gap: 4 },
 });

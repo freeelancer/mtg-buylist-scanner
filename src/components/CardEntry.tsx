@@ -1,16 +1,15 @@
 import { Image } from 'expo-image';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { cardImage } from '../catalog/cardImage';
 import { bucketOf, type Entry, formatPrice, MAX_QUANTITY, priceOf } from '../lists/model';
 import type { BuyPrices, Printing } from '../types';
 import { Button } from './Button';
 import { DraftInput } from './DraftInput';
-import { BUCKET_COLOR, colors, thumbnail } from './theme';
+import { BUCKET_COLOR, colors } from './theme';
 
 interface Props {
   entry: Entry;
   printing: Printing;
-  /** The artworks could not be told apart. */
-  askArt: boolean;
   prices?: Map<string, BuyPrices>;
   minimum: number;
   onQuantity: (quantity: number) => void;
@@ -19,7 +18,7 @@ interface Props {
 }
 
 /** One scanned card with its price, version and quantity controls. */
-export function CardEntry({ entry, printing, askArt, prices, minimum, onQuantity, onEditing, onVersion }: Props) {
+export function CardEntry({ entry, printing, prices, minimum, onQuantity, onEditing, onVersion }: Props) {
   const price = prices && priceOf(prices, entry);
   const bucket = bucketOf(price, minimum);
   const verdict = !prices
@@ -29,7 +28,7 @@ export function CardEntry({ entry, printing, askArt, prices, minimum, onQuantity
       : `Buying ${formatPrice(price)}${bucket === 'below' ? ', below minimum' : ''}`;
   return (
     <View style={styles.row}>
-      <Image source={thumbnail(printing.scryfallId)} style={styles.image} contentFit="contain" accessibilityLabel={printing.name} />
+      <Image source={cardImage(printing.scryfallId, 'normal')} style={styles.image} contentFit="contain" accessibilityLabel={printing.name} />
       <View style={styles.details}>
         <Text style={styles.name} numberOfLines={1}>
           {printing.name}
@@ -41,7 +40,7 @@ export function CardEntry({ entry, printing, askArt, prices, minimum, onQuantity
           <Text style={styles.versionText} numberOfLines={2}>
             {printing.setName} #{printing.number}, {entry.finish} ▾
           </Text>
-          {(askArt || entry.uncertain) && <Text style={styles.warning}>{askArt ? 'Check version: pick the artwork' : 'Check version'}</Text>}
+          {entry.uncertain && <Text style={styles.warning}>Check version</Text>}
         </Pressable>
         <View style={styles.quantity}>
           <Button label="-" accessibilityLabel="One fewer" onPress={() => onQuantity(entry.quantity - 1)} />

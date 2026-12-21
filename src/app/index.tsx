@@ -12,7 +12,8 @@ import { BUCKET_COLOR, colors } from '../components/theme';
 import { VersionPicker } from '../components/VersionPicker';
 import { addScan, formatPrice, parseMinimum, setQuantity, setVersion, summarize } from '../lists/model';
 import { findTitle, footerLines } from '../recognition/evidence';
-import { parseFooter, rankPrintings, resolveFinish } from '../recognition/rankPrintings';
+import { identifyArt } from '../recognition/identifyArt';
+import { parseFooter, type Ranking, rankPrintings, resolveFinish } from '../recognition/rankPrintings';
 import { ScanGuard } from '../recognition/scanGuard';
 import { type TextSample, useTextLines } from '../recognition/useTextLines';
 import type { Finish } from '../types';
@@ -22,7 +23,6 @@ interface Scan {
   entryId: number;
   /** What the scanner saw, before any correction. Unknown for a card from an earlier session. */
   detected?: { uuid: string; finish: Finish };
-  askArt: boolean;
 }
 
 export default function ScanScreen() {
@@ -48,6 +48,7 @@ function Scanner() {
   const focused = useIsFocused();
   const [scan, setScan] = useState<Scan>();
   const [picking, setPicking] = useState<Scan>();
+  const [checking, setChecking] = useState(0);
   const [torch, setTorch] = useState(false);
   const [cameraError, setCameraError] = useState<string>();
   const guard = useMemo(() => new ScanGuard(), []);
@@ -61,7 +62,7 @@ function Scanner() {
   }, [focused]);
 
   const onSample = useCallback(
-    ({ lines }: TextSample) => {
+    ({ lines, photo, scale }: TextSample) => {
       if (!catalog || !ready) return;
       const now = Date.now();
       if (paused.current || typing.current) {
@@ -80,14 +81,33 @@ function Scanner() {
       }
       const cards = get().state;
       const wanted: Finish = cards.foilDefault ? 'foil' : 'nonfoil';
-      const { best, exact, artKnown } = rankPrintings(catalog.printings(title.nameId), parseFooter(footerLines(lines, title.line)), wanted);
-      if (!guard.sample(best && title.nameId, exact, now) || !best) return;
-      const detected = { uuid: best.uuid, finish: resolveFinish(best, wanted) };
-      const added = addScan(cards, { ...detected, uncertain: !exact, artUnknown: !artKnown });
-      change(added.state);
-      setScan({ entryId: added.entryId, detected, askArt: !artKnown });
-      const { Success, Warning } = Haptics.NotificationFeedbackType;
-      Haptics.notificationAsync(exact ? Success : Warning).catch(() => {});
+      const printings = catalog.printings(title.nameId);
+      const footer = parseFooter(footerLines(lines, title.line));
+      const first = rankPrintings(printings, footer, wanted);
+      if (!guard.sample(first.best && title.nameId, first.exact, now)) return;
+
+      const add = ({ best, exact }: Ranking, artKnown: boolean) => {
+        if (!best) return;
+        const detected = { uuid: best.uuid, finish: resolveFinish(best, wanted) };
+        const added = addScan(get().state, { ...detected, uncertain: !exact, artUnknown: !artKnown });
+        change(added.state);
+        setScan({ entryId: added.entryId, detected });
+        const { Success, Warning } = Haptics.NotificationFeedbackType;
+        Haptics.notificationAsync(exact ? Success : Warning).catch(() => {});
+      };
+      if (first.artKnown || !photo) {
+        add(first, first.artKnown);
+        return;
+      }
+      // The small print left several artworks open, so compare the picture itself.
+      setChecking((n) => n + 1);
+      identifyArt(photo, scale, title.line, lines, first.tied)
+        .catch(() => undefined)
+        .then((art) => {
+          const same = art && printings.filter((p) => p.artId === art.artId);
+          add(same ? rankPrintings(same, footer, wanted) : first, art?.clear ?? false);
+        })
+        .finally(() => setChecking((n) => n - 1));
     },
     [catalog, ready, get, change, guard],
   );
@@ -99,7 +119,7 @@ function Scanner() {
   }, []);
 
   // Without a scan yet, show the newest saved card.
-  const shown: Scan | undefined = scan ?? (state.entries[0] && { entryId: state.entries[0].id, askArt: false });
+  const shown: Scan | undefined = scan ?? (state.entries[0] && { entryId: state.entries[0].id });
   const entry = shown && state.entries.find((e) => e.id === shown.entryId);
   const printing = entry && catalog?.find(entry.uuid)?.printing;
   const pickingEntry = picking && state.entries.find((e) => e.id === picking.entryId);
@@ -116,7 +136,7 @@ function Scanner() {
     if (!picking) return;
     const result = setVersion(get().state, picking.entryId, version, picking.detected);
     change(result.state);
-    setScan({ ...picking, entryId: result.entryId, askArt: false });
+    setScan({ ...picking, entryId: result.entryId });
     setPicker(undefined);
   };
 
@@ -168,11 +188,11 @@ function Scanner() {
 
         <View style={styles.panel}>
           {problem && <Text style={styles.error}>{problem}</Text>}
+          {checking > 0 && entry && <Text style={styles.muted}>Checking the artwork of the next card...</Text>}
           {shown && entry && printing ? (
             <CardEntry
               entry={entry}
               printing={printing}
-              askArt={shown.askArt || entry.artUnknown}
               prices={priceMap}
               minimum={state.minimum}
               onQuantity={(quantity) => change(setQuantity(get().state, entry.id, quantity))}
@@ -180,7 +200,7 @@ function Scanner() {
               onVersion={() => setPicker(shown)}
             />
           ) : (
-            <Text style={styles.hint}>{catalog && ready ? 'Hold a card steady in front of the camera.' : 'Loading cards...'}</Text>
+            <Text style={styles.hint}>{checking > 0 ? 'Checking the artwork...' : catalog && ready ? 'Hold a card steady in front of the camera.' : 'Loading cards...'}</Text>
           )}
           <View style={styles.footer}>
             <Text style={[styles.muted, styles.fill]}>
@@ -203,7 +223,6 @@ function Scanner() {
         <VersionPicker
           printings={catalog.printings(pickingName)}
           selected={pickingEntry}
-          askArt={picking.askArt || pickingEntry.artUnknown}
           prices={priceMap}
           onPick={pickVersion}
           onClose={() => setPicker(undefined)}

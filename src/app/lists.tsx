@@ -70,7 +70,6 @@ export default function ListsScreen() {
                   <CardEntry
                     entry={item}
                     printing={printing}
-                    askArt={item.artUnknown}
                     prices={priceMap}
                     minimum={state.minimum}
                     onQuantity={(quantity) => lists.change(setQuantity(lists.get().state, item.id, quantity))}
@@ -90,7 +89,6 @@ export default function ListsScreen() {
         <VersionPicker
           printings={catalog.printings(pickingName)}
           selected={picking}
-          askArt={picking.artUnknown}
           prices={priceMap}
           onPick={(version) => {
             lists.change(setVersion(lists.get().state, picking.id, version).state);

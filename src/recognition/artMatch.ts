@@ -65,35 +65,45 @@ const artRect = (card: Rect): Rect => ({
   height: ART.height * card.height,
 });
 
+/** Signature of the artwork on a picture that shows exactly one whole card. */
+export const cardSignature = (image: Bitmap): Float32Array =>
+  signature(image, artRect({ x: 0, y: 0, width: image.width, height: image.height }));
+
 /**
- * Index of the best-matching candidate, or undefined when no candidate clearly wins.
- * The card outline is only estimated from its text, so small offsets are searched too.
+ * How well each candidate fits, from -1 to 1.
+ * Card outlines are only estimated from text, so several may be given and small offsets are searched too.
  */
-export function matchArt(photo: Bitmap, card: Rect, candidates: Bitmap[]): number | undefined {
-  const targets = candidates.map((c) => signature(c, artRect({ x: 0, y: 0, width: c.width, height: c.height })));
-  const scores = targets.map(() => -1);
-  for (const scale of [0.92, 1, 1.08]) {
-    for (let dx = -2; dx <= 2; dx++) {
-      for (let dy = -2; dy <= 2; dy++) {
-        const width = card.width * scale;
-        const height = card.height * scale;
-        const moved = {
-          x: card.x + (card.width - width) / 2 + dx * 0.03 * card.width,
-          y: card.y + (card.height - height) / 2 + dy * 0.025 * card.height,
-          width,
-          height,
-        };
-        const sig = signature(photo, artRect(moved));
-        targets.forEach((t, i) => {
-          scores[i] = Math.max(scores[i], correlate(sig, t));
-        });
+export function scoreArt(photo: Bitmap, outlines: Rect[], candidates: Float32Array[]): number[] {
+  const scores = candidates.map(() => -1);
+  for (const card of outlines) {
+    for (const scale of [0.92, 1, 1.08]) {
+      for (let dx = -2; dx <= 2; dx++) {
+        for (let dy = -2; dy <= 2; dy++) {
+          const width = card.width * scale;
+          const height = card.height * scale;
+          const moved = {
+            x: card.x + (card.width - width) / 2 + dx * 0.03 * card.width,
+            y: card.y + (card.height - height) / 2 + dy * 0.025 * card.height,
+            width,
+            height,
+          };
+          const sig = signature(photo, artRect(moved));
+          candidates.forEach((t, i) => {
+            scores[i] = Math.max(scores[i], correlate(sig, t));
+          });
+        }
       }
     }
   }
+  return scores;
+}
+
+/** The best candidate, and whether it clearly beats the others. */
+export function bestArt(scores: number[]): { index: number; clear: boolean } | undefined {
   const order = scores.map((s, i) => ({ s, i })).sort((a, b) => b.s - a.s);
-  if (!order.length || order[0].s < 0.5) return undefined;
-  if (order[1] && order[0].s - order[1].s < 0.1) return undefined;
-  return order[0].i;
+  if (!order.length) return undefined;
+  const clear = order[0].s >= 0.5 && (!order[1] || order[0].s - order[1].s >= 0.1);
+  return { index: order[0].i, clear };
 }
 
 /** Estimates the card outline from the title line and the lowest line of small print. */
@@ -103,4 +113,24 @@ export function estimateCard(title: { cx: number; cy: number; w: number }, botto
   const height = span / 0.875; // title sits ~7% down, the artist line ~94.5% down
   const width = height * (63 / 88);
   return { x: title.cx - title.w / 2 - width * 0.08, y: title.cy - height * 0.07, width, height };
+}
+
+const TYPE_LINE = /^\W*(legendary|basic|snow|world|kindred|tribal|artifact|creature|enchantment|instant|sorcery|land|planeswalker|battle|summon|interrupt)\b/i;
+
+interface PlacedText {
+  text: string;
+  cx: number;
+  cy: number;
+  w: number;
+}
+
+/** Possible card outlines, judged from the title together with the type line or the lowest line. */
+export function estimateOutlines(title: PlacedText, lines: PlacedText[]): Rect[] {
+  const below = lines.filter((l) => l.cy > title.cy);
+  const outlines: (Rect | undefined)[] = [];
+  const type = below.filter((l) => TYPE_LINE.test(l.text)).sort((a, b) => a.cy - b.cy)[0];
+  // The type line sits ~59% down, right under the artwork, so it is the better guide.
+  if (type) outlines.push(estimateCard(title, title.cy + ((type.cy - title.cy) * 0.875) / 0.52));
+  if (below.length) outlines.push(estimateCard(title, Math.max(...below.map((l) => l.cy))));
+  return outlines.filter((o) => o !== undefined);
 }

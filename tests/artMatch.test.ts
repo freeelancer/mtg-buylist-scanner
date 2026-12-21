@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { type Bitmap, estimateCard, matchArt } from '../src/recognition/artMatch';
+import { type Bitmap, bestArt, cardSignature, estimateCard, estimateOutlines, type Rect, scoreArt } from '../src/recognition/artMatch';
+import { shrinkFrame } from '../src/recognition/shrinkFrame';
 
 /** A smooth pseudo-random picture; different seeds give different "artworks". */
 function picture(seed: number, width = 146, height = 204): Bitmap {
@@ -38,24 +39,56 @@ function photograph(card: Bitmap, scale: number, ox: number, oy: number): Bitmap
   return { width, height, data };
 }
 
+const match = (photo: Bitmap, outline: Rect, arts: Bitmap[]) => bestArt(scoreArt(photo, [outline], arts.map(cardSignature)));
+
 describe('artwork comparison', () => {
   const arts = [1, 2, 3, 4].map((s) => picture(s));
   it('finds the right art despite dim, tinted light and a misplaced outline', () => {
     arts.forEach((art, i) => {
       const photo = photograph(art, 2.4, 60, 50);
       const outline = { x: 60 + 12, y: 50 - 10, width: 146 * 2.4 * 1.05, height: 204 * 2.4 * 1.05 };
-      expect(matchArt(photo, outline, arts)).toBe(i);
+      expect(match(photo, outline, arts)).toEqual({ index: i, clear: true });
     });
   });
   it('refuses to guess when the art is not among the candidates', () => {
-    expect(matchArt(photograph(picture(9), 2.4, 60, 50), { x: 60, y: 50, width: 350, height: 490 }, arts)).toBeUndefined();
+    expect(match(photograph(picture(9), 2.4, 60, 50), { x: 60, y: 50, width: 350, height: 490 }, arts)?.clear).toBe(false);
   });
   it('refuses to guess between identical candidates', () => {
-    expect(matchArt(photograph(arts[0], 2.4, 60, 50), { x: 60, y: 50, width: 350, height: 490 }, [arts[0], arts[0]])).toBeUndefined();
+    expect(match(photograph(arts[0], 2.4, 60, 50), { x: 60, y: 50, width: 350, height: 490 }, [arts[0], arts[0]])?.clear).toBe(false);
   });
   it('estimates the outline from the text', () => {
     const r = estimateCard({ cx: 200, cy: 70, w: 200 }, 945);
     expect(r?.height).toBeCloseTo(1000);
     expect(r?.y).toBeCloseTo(0);
+  });
+  it('uses the type line when the small print was not read', () => {
+    const title = { text: 'Sol Ring', cx: 200, cy: 70, w: 200 };
+    const [r] = estimateOutlines(title, [title, { text: 'Artifact', cx: 180, cy: 590, w: 100 }, { text: 'Add two mana.', cx: 300, cy: 700, w: 300 }]);
+    expect(r.height).toBeCloseTo(1000);
+  });
+});
+
+describe('camera frame', () => {
+  // Upright 2x4 picture whose red value is its position: 0 1 / 2 3 / 4 5 / 6 7
+  const upright = [[0, 1], [2, 3], [4, 5], [6, 7]];
+  /** Stores the picture the way a sensor does, with padding at the end of each row. */
+  const store = (rows: number[][], pad: number) => {
+    const stride = rows[0].length * 4 + pad;
+    const data = new Uint8Array(stride * rows.length);
+    for (const [y, row] of rows.entries()) for (const [x, v] of row.entries()) data.set([v, 100, 200, 255], y * stride + x * 4);
+    return { data, width: rows[0].length, height: rows.length, stride };
+  };
+  const turnCw = (rows: number[][]) => rows[0].map((_, x) => rows.map((r) => r[x]).reverse());
+  it.each([
+    ['up', upright],
+    ['right', turnCw(upright)],
+    ['down', turnCw(turnCw(upright))],
+    ['left', turnCw(turnCw(turnCw(upright)))],
+  ])('is turned upright from "%s"', (orientation, rows) => {
+    const f = store(rows, 8);
+    const out = shrinkFrame(f.data, f.width, f.height, f.stride, orientation, false, 2);
+    expect([out.width, out.height]).toEqual([2, 4]);
+    expect([...out.data].filter((_, i) => i % 4 === 0)).toEqual([0, 1, 2, 3, 4, 5, 6, 7]);
+    expect([...out.data.slice(0, 4)]).toEqual([0, 100, 200, 255]);
   });
 });

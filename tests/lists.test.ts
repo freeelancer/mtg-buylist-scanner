@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { addScan, bucketOf, EMPTY, parseMinimum, setQuantity, setVersion } from '../src/lists/model';
+import { addScan, bucketOf, EMPTY, parseLists, parseMinimum, restoreCards, setQuantity, setVersion, summarize } from '../src/lists/model';
 
 const A = { uuid: 'a', finish: 'nonfoil', uncertain: false, artUnknown: false } as const;
 const B = { ...A, uuid: 'b' } as const;
@@ -64,5 +64,29 @@ describe('version fixes', () => {
     expect(merged.state.entries).toHaveLength(1);
     expect(merged.state.entries[0]).toMatchObject({ uuid: 'a', quantity: 3, uncertain: false });
     expect(merged.state.entries[0].id).toBe(merged.entryId);
+  });
+});
+
+describe('totals, undo and saving', () => {
+  const prices = new Map([['a', { nonfoil: 185 }], ['b', { nonfoil: 40 }]]);
+  let s = addScan(EMPTY, A).state;
+  s = addScan(s, A).state;
+  s = addScan(s, B).state;
+  s = addScan(s, { ...A, uuid: 'c' }).state;
+
+  it('counts copies per list and totals the first list', () => {
+    expect(summarize({ ...s, minimum: 100 }, prices)).toEqual({ counts: { above: 2, below: 1, notBuying: 1 }, value: 370 });
+    expect(summarize(s, prices)).toEqual({ counts: { above: 3, below: 0, notBuying: 1 }, value: 410 });
+  });
+  it('undoes card changes but keeps settings and never reuses ids', () => {
+    const after = { ...addScan(s, { ...A, uuid: 'd' }).state, minimum: 250, foilDefault: true };
+    const undone = restoreCards(after, s);
+    expect(undone.entries).toEqual(s.entries);
+    expect(undone).toMatchObject({ minimum: 250, foilDefault: true, nextId: after.nextId });
+  });
+  it('survives saving and rejects damaged saves', () => {
+    expect(parseLists(JSON.stringify(s))).toEqual(s);
+    expect(() => parseLists('{"entries":')).toThrow();
+    expect(() => parseLists('null')).toThrow();
   });
 });

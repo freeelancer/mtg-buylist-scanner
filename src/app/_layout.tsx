@@ -1,6 +1,7 @@
 import { Stack } from 'expo-router';
 import { SQLiteProvider } from 'expo-sqlite';
 import { StatusBar } from 'expo-status-bar';
+import { AppDataProvider } from '../AppData';
 
 export default function RootLayout() {
   return (
@@ -9,7 +10,9 @@ export default function RootLayout() {
       // Always replace the copy on the phone, so an app update also updates the cards.
       assetSource={{ assetId: require('../../assets/catalog/catalog.db'), forceOverwrite: true }}
     >
-      <Stack screenOptions={{ headerShown: false }} />
+      <AppDataProvider>
+        <Stack screenOptions={{ headerShown: false }} />
+      </AppDataProvider>
       <StatusBar style="light" />
     </SQLiteProvider>
   );

@@ -1,154 +1,215 @@
+import * as Haptics from 'expo-haptics';
 import { useCallback, useMemo, useRef, useState } from 'react';
-import { Linking, Pressable, ScrollView, Share, StyleSheet, Text, View } from 'react-native';
+import { KeyboardAvoidingView, Linking, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Camera, useCameraDevice, useCameraPermission } from 'react-native-vision-camera';
-import { useCatalog } from '../catalog/useCatalog';
+import { useAppData } from '../AppData';
+import { Button } from '../components/Button';
+import { DraftInput } from '../components/DraftInput';
+import { JustScanned } from '../components/JustScanned';
+import { BUCKET_COLOR, colors } from '../components/theme';
+import { VersionPicker } from '../components/VersionPicker';
+import { addScan, formatPrice, parseMinimum, setQuantity, setVersion, summarize } from '../lists/model';
 import { findTitle, footerLines } from '../recognition/evidence';
-import { parseFooter, type Ranking, rankPrintings } from '../recognition/rankPrintings';
+import { parseFooter, rankPrintings, resolveFinish } from '../recognition/rankPrintings';
 import { ScanGuard } from '../recognition/scanGuard';
 import { type TextSample, useTextLines } from '../recognition/useTextLines';
+import type { Finish } from '../types';
 
-interface Reading {
-  frame: string;
-  lines: string[];
-  footer: string[];
-  score?: number;
-  ranking?: Ranking;
-  matchMs: number;
+/** The scan shown in the panel. */
+interface Scan {
+  entryId: number;
+  nameId: number;
+  /** What the scanner saw, before any correction. */
+  detected: { uuid: string; finish: Finish };
+  askArt: boolean;
 }
 
-const describe = (r: Ranking | undefined) => {
-  if (!r?.best) return 'No card recognised';
-  const { name, setCode, number, year } = r.best;
-  return `${name} - ${setCode} #${number} (${year})`;
-};
-const certainty = (r: Ranking) => (r.exact ? 'exact printing' : `best guess of ${r.tied.length}${r.artKnown ? ', art known' : ''}`);
-
-/** Camera test: shows what the phone reads and which card it thinks that is. */
-export default function CameraTest() {
+export default function ScanScreen() {
   const { hasPermission, canRequestPermission, requestPermission } = useCameraPermission();
-  const device = useCameraDevice('back');
-  const { catalog, error: catalogError } = useCatalog();
-  const [reading, setReading] = useState<Reading>();
-  const [scans, setScans] = useState<{ id: number; label: string; detail: string }[]>([]);
   const [error, setError] = useState<string>();
-  const [torch, setTorch] = useState(false);
-  const guard = useMemo(() => new ScanGuard(), []);
-  const nextId = useRef(1);
-
-  const onSample = useCallback(
-    ({ lines, frame }: TextSample) => {
-      if (!catalog) return;
-      const start = Date.now();
-      const title = findTitle(lines, catalog.index);
-      const footer = title ? footerLines(lines, title.line) : [];
-      const ranking = title && rankPrintings(catalog.printings(title.nameId), parseFooter(footer), 'nonfoil');
-      const matchMs = Date.now() - start;
-      setReading({ frame, lines: lines.map((l) => l.text), footer, score: title?.score, ranking, matchMs });
-      if (ranking && guard.sample(title?.nameId, ranking.exact, start)) {
-        const detail = `${certainty(ranking)}; small print: ${footer.join(' | ') || 'none'}`;
-        const id = nextId.current++;
-        setScans((s) => [{ id, label: describe(ranking), detail }, ...s]);
-      } else if (!ranking) guard.sample(undefined, false, start);
-    },
-    [catalog, guard],
-  );
-  const output = useTextLines(onSample, setError);
-  const outputs = useMemo(() => [output], [output]);
-  const onCameraError = useCallback((e: Error) => setError(e.message), []);
-
-  const share = () =>
-    Share.share({
-      message: [
-        `Frame ${reading?.frame}, match ${reading?.matchMs} ms, names loaded in ${catalog?.loadMs} ms`,
-        error && `Error: ${error}`,
-        ...scans.map((s) => `${s.label}\n  ${s.detail}`),
-        'Last text read:',
-        ...(reading?.lines ?? []),
-      ]
-        .filter(Boolean)
-        .join('\n'),
-    }).catch((e) => setError(String(e)));
-
-  if (!hasPermission) {
-    return (
-      <SafeAreaView style={[styles.screen, styles.center]}>
-        <Text style={styles.text}>The camera is needed to read your cards.</Text>
-        <Button
-          label={canRequestPermission ? 'Allow camera' : 'Open settings'}
-          onPress={() => (canRequestPermission ? requestPermission() : Linking.openSettings()).catch((e) => setError(String(e)))}
-        />
-      </SafeAreaView>
-    );
-  }
-
-  const problem = error ?? catalogError ?? (device ? undefined : 'No back camera found.');
-  const ranking = reading?.ranking;
+  if (hasPermission) return <Scanner />;
   return (
-    <SafeAreaView style={styles.screen}>
-      <View style={styles.camera}>
-        {device && (
-          <Camera
-            style={StyleSheet.absoluteFill}
-            device={device}
-            isActive
-            outputs={outputs}
-            torchMode={torch ? 'on' : 'off'}
-            enableNativeTapToFocusGesture
-            onError={onCameraError}
-          />
-        )}
-      </View>
-      <View style={styles.row}>
-        <Button label={torch ? 'Light off' : 'Light on'} onPress={() => setTorch((t) => !t)} />
-        <Button label="Clear" onPress={() => { setScans([]); setError(undefined); }} />
-        <Button label="Share results" onPress={share} />
-      </View>
-      <ScrollView style={styles.panel}>
-        {problem && <Text style={styles.error}>{problem}</Text>}
-        <Text style={styles.title}>{catalog ? describe(ranking) : 'Loading card names...'}</Text>
-        {ranking && (
-          <Text style={ranking.exact ? styles.good : styles.warn}>
-            {certainty(ranking)}, title match {Math.round((reading?.score ?? 0) * 100)}%
-          </Text>
-        )}
-        <Text style={styles.small}>
-          {reading ? `${reading.frame}, match ${reading.matchMs} ms` : 'Waiting for text'}
-          {catalog ? `, names loaded in ${catalog.loadMs} ms` : ''}
-        </Text>
-        <Text style={styles.heading}>Scanned ({scans.length})</Text>
-        {scans.map((s) => (
-          <Text key={s.id} style={styles.text}>
-            {s.label} <Text style={styles.small}>{s.detail}</Text>
-          </Text>
-        ))}
-        <Text style={styles.heading}>Text read</Text>
-        <Text style={styles.small}>{reading?.lines.join('\n')}</Text>
-      </ScrollView>
+    <SafeAreaView style={[styles.screen, styles.center]}>
+      <Text style={styles.text}>The camera is needed to read your cards.</Text>
+      <Button
+        label={canRequestPermission ? 'Allow camera' : 'Open settings'}
+        onPress={() => (canRequestPermission ? requestPermission() : Linking.openSettings()).catch((e) => setError(String(e)))}
+      />
+      {error && <Text style={styles.error}>{error}</Text>}
     </SafeAreaView>
   );
 }
 
-function Button({ label, onPress }: { label: string; onPress: () => void }) {
+function Scanner() {
+  const device = useCameraDevice('back');
+  const { catalog, catalogError, prices, lists } = useAppData();
+  const { state, ready, current, change } = lists;
+  const [scan, setScan] = useState<Scan>();
+  const [picking, setPicking] = useState<Scan>();
+  const [torch, setTorch] = useState(false);
+  const [cameraError, setCameraError] = useState<string>();
+  const guard = useMemo(() => new ScanGuard(), []);
+  /** While choosing a version or typing, cards in view are not counted. */
+  const typing = useRef(false);
+  const paused = useRef(false);
+
+  const onSample = useCallback(
+    ({ lines }: TextSample) => {
+      if (!catalog || !ready) return;
+      const now = Date.now();
+      if (paused.current || typing.current) {
+        guard.touch(now);
+        return;
+      }
+      setCameraError(undefined);
+      const title = findTitle(lines, catalog.index);
+      if (!title) {
+        guard.sample(undefined, false, now);
+        return;
+      }
+      const lists = current();
+      const wanted: Finish = lists.foilDefault ? 'foil' : 'nonfoil';
+      const { best, exact, artKnown } = rankPrintings(catalog.printings(title.nameId), parseFooter(footerLines(lines, title.line)), wanted);
+      if (!guard.sample(best && title.nameId, exact, now) || !best) return;
+      const detected = { uuid: best.uuid, finish: resolveFinish(best, wanted) };
+      const added = addScan(lists, { ...detected, uncertain: !exact, artUnknown: !artKnown });
+      change(added.state);
+      setScan({ entryId: added.entryId, nameId: title.nameId, detected, askArt: !artKnown });
+      const { Success, Warning } = Haptics.NotificationFeedbackType;
+      Haptics.notificationAsync(exact ? Success : Warning).catch(() => {});
+    },
+    [catalog, ready, current, change, guard],
+  );
+  const output = useTextLines(onSample, setCameraError);
+  const outputs = useMemo(() => [output], [output]);
+  const onCameraError = useCallback((e: Error) => setCameraError(e.message), []);
+  const onEditing = useCallback((editing: boolean) => {
+    typing.current = editing;
+  }, []);
+
+  const entry = scan && state.entries.find((e) => e.id === scan.entryId);
+  const printing = entry && catalog?.printings(scan.nameId).find((p) => p.uuid === entry.uuid);
+  const pickingEntry = picking && state.entries.find((e) => e.id === picking.entryId);
+  const priceMap = prices.data?.prices;
+  const summary = useMemo(() => priceMap && summarize(state, priceMap), [state, priceMap]);
+
+  const setPicker = (target: Scan | undefined) => {
+    paused.current = target !== undefined;
+    setPicking(target);
+  };
+  const pickVersion = (version: { uuid: string; finish: Finish }) => {
+    if (!picking) return;
+    const result = setVersion(current(), picking.entryId, version, picking.detected);
+    change(result.state);
+    setScan({ ...picking, entryId: result.entryId, askArt: false });
+    setPicker(undefined);
+  };
+
+  const problem = cameraError ?? catalogError ?? lists.error ?? (device ? undefined : 'No back camera found.');
   return (
-    <Pressable accessibilityRole="button" style={styles.button} onPress={onPress}>
-      <Text style={styles.text}>{label}</Text>
-    </Pressable>
+    <SafeAreaView style={styles.screen}>
+      <KeyboardAvoidingView style={styles.fill} behavior="padding">
+        <View style={styles.controls}>
+          <Text style={styles.text}>Min $</Text>
+          <DraftInput
+            value={state.minimum ? (state.minimum / 100).toFixed(2) : ''}
+            placeholder="none"
+            keyboardType="decimal-pad"
+            accessibilityLabel="Minimum buy price in dollars"
+            onEditing={onEditing}
+            onCommit={(text) => {
+              const minimum = parseMinimum(text);
+              if (ready && minimum !== undefined) lists.configure({ minimum });
+            }}
+          />
+          <View style={styles.fill} />
+          <Button label="Foil" selected={state.foilDefault} disabled={!ready} onPress={() => lists.configure({ foilDefault: !state.foilDefault })} />
+          <Button label="Light" selected={torch} onPress={() => setTorch((t) => !t)} />
+        </View>
+
+        <View style={styles.camera}>
+          {device && (
+            <Camera
+              style={StyleSheet.absoluteFill}
+              device={device}
+              isActive
+              outputs={outputs}
+              torchMode={torch ? 'on' : 'off'}
+              enableNativeTapToFocusGesture
+              onError={onCameraError}
+            />
+          )}
+        </View>
+
+        {summary && (
+          <View style={styles.counts}>
+            <Text style={[styles.count, { color: BUCKET_COLOR.above }]}>
+              Buying {summary.counts.above} ({formatPrice(summary.value)})
+            </Text>
+            {state.minimum > 0 && <Text style={[styles.count, { color: BUCKET_COLOR.below }]}>Below {summary.counts.below}</Text>}
+            <Text style={[styles.count, { color: BUCKET_COLOR.notBuying }]}>Not buying {summary.counts.notBuying}</Text>
+          </View>
+        )}
+
+        <View style={styles.panel}>
+          {problem && <Text style={styles.error}>{problem}</Text>}
+          {entry && printing ? (
+            <JustScanned
+              entry={entry}
+              printing={printing}
+              askArt={scan.askArt || entry.artUnknown}
+              prices={priceMap}
+              minimum={state.minimum}
+              onQuantity={(quantity) => change(setQuantity(current(), entry.id, quantity))}
+              onEditing={onEditing}
+              onVersion={() => setPicker(scan)}
+            />
+          ) : (
+            <Text style={styles.hint}>{catalog && ready ? 'Hold a card steady in front of the camera.' : 'Loading cards...'}</Text>
+          )}
+          <View style={styles.footer}>
+            <Text style={[styles.muted, styles.fill]}>
+              {prices.progress !== undefined
+                ? `Downloading prices ${Math.round(prices.progress * 100)}%`
+                : prices.error
+                  ? `${prices.data ? `Prices from ${prices.data.date}. ` : ''}Update failed: ${prices.error}`
+                  : prices.data
+                    ? `Card Kingdom prices from ${prices.data.date}`
+                    : 'Checking prices...'}
+            </Text>
+            {prices.error && <Button label="Retry" onPress={prices.refresh} />}
+            <Button label="Undo" disabled={!lists.canUndo} onPress={lists.undo} />
+          </View>
+        </View>
+      </KeyboardAvoidingView>
+
+      {picking && pickingEntry && catalog && (
+        <VersionPicker
+          printings={catalog.printings(picking.nameId)}
+          selected={pickingEntry}
+          askArt={picking.askArt || pickingEntry.artUnknown}
+          prices={priceMap}
+          onPick={pickVersion}
+          onClose={() => setPicker(undefined)}
+        />
+      )}
+    </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: '#111' },
-  center: { alignItems: 'center', justifyContent: 'center', gap: 16 },
-  camera: { flex: 3, overflow: 'hidden' },
-  row: { flexDirection: 'row', gap: 8, padding: 8 },
-  button: { backgroundColor: '#333', borderRadius: 8, paddingHorizontal: 14, paddingVertical: 12 },
-  panel: { flex: 2, paddingHorizontal: 12 },
-  title: { color: '#fff', fontSize: 18, fontWeight: '600' },
-  heading: { color: '#fff', fontWeight: '600', marginTop: 12 },
-  text: { color: '#eee', fontSize: 15 },
-  small: { color: '#aaa', fontSize: 12 },
-  good: { color: '#5fd38a' },
-  warn: { color: '#f0b84a' },
-  error: { color: '#ff7b72' },
+  screen: { flex: 1, backgroundColor: colors.background },
+  fill: { flex: 1 },
+  center: { alignItems: 'center', justifyContent: 'center', gap: 16, padding: 24 },
+  controls: { flexDirection: 'row', alignItems: 'center', gap: 8, padding: 8 },
+  camera: { flex: 1, overflow: 'hidden' },
+  counts: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', gap: 8, paddingHorizontal: 12, paddingVertical: 8, backgroundColor: colors.surface },
+  count: { fontSize: 14, fontWeight: '600' },
+  panel: { padding: 12, gap: 8 },
+  hint: { color: colors.text, fontSize: 16, paddingVertical: 24, textAlign: 'center' },
+  footer: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  text: { color: colors.text, fontSize: 15 },
+  muted: { color: colors.muted, fontSize: 12 },
+  error: { color: colors.error, fontSize: 13 },
 });

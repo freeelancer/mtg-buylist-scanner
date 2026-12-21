@@ -103,3 +103,33 @@ export function parseMinimum(text: string): number | undefined {
 }
 
 export const formatPrice = (cents: number) => `$${(cents / 100).toFixed(2)}`;
+
+export interface Summary {
+  /** Copies (not lines) in each list. */
+  counts: Record<Bucket, number>;
+  /** Total cents for every copy at or above the minimum. */
+  value: number;
+}
+
+export function summarize({ entries, minimum }: ListsState, prices: Map<string, BuyPrices>): Summary {
+  const summary: Summary = { counts: { above: 0, below: 0, notBuying: 0 }, value: 0 };
+  for (const entry of entries) {
+    const price = priceOf(prices, entry);
+    const bucket = bucketOf(price, minimum);
+    summary.counts[bucket] += entry.quantity;
+    if (bucket === 'above') summary.value += (price ?? 0) * entry.quantity;
+  }
+  return summary;
+}
+
+/** Puts the cards back as they were, keeping the current minimum and foil settings. */
+export function restoreCards(state: ListsState, previous: ListsState): ListsState {
+  return { ...state, entries: previous.entries, corrections: previous.corrections };
+}
+
+/** Reads saved lists, throwing when the text is not a usable save. */
+export function parseLists(text: string): ListsState {
+  const saved = JSON.parse(text) as Partial<ListsState> | null;
+  if (!saved || !Array.isArray(saved.entries) || !Number.isInteger(saved.nextId)) throw new Error('Saved cards are unreadable.');
+  return { ...EMPTY, ...saved };
+}

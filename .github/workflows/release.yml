@@ -1,0 +1,135 @@
+# Runs on every push to main.
+#  - A new version number, or a change to the native parts: builds an APK and adds it to Releases.
+#  - Anything else: sends the change to installed apps as a small Expo update.
+name: Release
+
+on:
+  push:
+    branches: [main]
+    paths-ignore: ['**/*.md', 'tests/**', 'scripts/**']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# One run at a time: phones ignore an update that is older than the build it belongs to.
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    outputs:
+      ready: ${{ steps.plan.outputs.ready }}
+      build: ${{ steps.plan.outputs.build }}
+      tag: ${{ steps.plan.outputs.tag }}
+      fingerprint: ${{ steps.plan.outputs.fingerprint }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 'lts/*', cache: npm }
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run lint
+      - run: npm test
+      - name: Decide between a build and an update
+        id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HAS_SECRETS: ${{ secrets.KEYSTORE_BASE64 != '' && secrets.KEYSTORE_PASSWORD != '' && secrets.EXPO_TOKEN != '' }}
+        run: |
+          if [ "$HAS_SECRETS" != true ]; then
+            echo "::warning::Nothing was published. Add the secrets KEYSTORE_BASE64, KEYSTORE_PASSWORD and EXPO_TOKEN, then run this again."
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          fingerprint=$(npx expo-updates fingerprint:generate --platform android | jq -er .hash)
+          tag="v$(jq -er .expo.version app.json)"
+          releases=$(gh release list --repo "$GITHUB_REPOSITORY" --limit 100 --json tagName --jq '.[].tagName')
+          latest=$(head -n 1 <<< "$releases")
+          build=false
+          if ! grep -qxF "$tag" <<< "$releases"; then
+            build=true
+          elif ! gh release view "$latest" --repo "$GITHUB_REPOSITORY" --json body --jq .body | grep -qF "$fingerprint"; then
+            build=true
+            tag="$tag-$GITHUB_RUN_NUMBER"
+          fi
+          { echo "ready=true"; echo "build=$build"; echo "tag=$tag"; echo "fingerprint=$fingerprint"; } | tee -a "$GITHUB_OUTPUT"
+
+  build:
+    needs: check
+    if: needs.check.outputs.ready == 'true' && needs.check.outputs.build == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: write # to add the release
+    env:
+      TAG: ${{ needs.check.outputs.tag }}
+      FINGERPRINT: ${{ needs.check.outputs.fingerprint }}
+      # Public fingerprint of the signing certificate; phones only accept updates signed with this one.
+      CERTIFICATE: 967b3d42caa686b19756764b4e10f198d59f24544c4a39ef588f2515fee52867
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - uses: actions/setup-node@v4
+        with: { node-version: 'lts/*', cache: npm }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '17', cache: gradle }
+      - run: npm ci
+      - name: Set the build number
+        run: |
+          # Above every number the earlier Expo builds used.
+          jq --argjson n "$((100 + GITHUB_RUN_NUMBER))" '.expo.android.versionCode = $n' app.json > app.tmp && mv app.tmp app.json
+      - run: npx expo prebuild --platform android --no-install
+      - name: Build
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+        run: |
+          base64 -d <<< "$KEYSTORE_BASE64" > "$RUNNER_TEMP/release.keystore"
+          cd android
+          ./gradlew :app:assembleRelease --no-daemon -PreactNativeArchitectures=arm64-v8a \
+            -Pandroid.injected.signing.store.file="$RUNNER_TEMP/release.keystore" \
+            -Pandroid.injected.signing.store.password="$KEYSTORE_PASSWORD" \
+            -Pandroid.injected.signing.key.alias=release \
+            -Pandroid.injected.signing.key.password="$KEYSTORE_PASSWORD"
+      - name: Remove the signing key
+        if: always()
+        run: rm -f "$RUNNER_TEMP/release.keystore"
+      - name: Check the APK
+        run: |
+          apk="mtg-buylist-scanner-${TAG#v}.apk"
+          cp android/app/build/outputs/apk/release/app-release.apk "$apk"
+          tools=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -n 1)
+          "$tools/apksigner" verify --print-certs "$apk" | tee /dev/stderr | grep -qF "$CERTIFICATE" || { echo "::error::Signed with the wrong key"; exit 1; }
+          test "$(unzip -p "$apk" assets/fingerprint)" = "$FINGERPRINT" || { echo "::error::Updates would not reach this build"; exit 1; }
+          echo "APK=$apk" >> "$GITHUB_ENV"
+      - name: Add the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          previous=$(git describe --tags --abbrev=0 2>/dev/null || true)
+          {
+            echo "Download the APK below on an Android phone and open it to install."
+            echo
+            echo "**Changes**"
+            git log --no-merges --format='- %s' ${previous:+"$previous.."}HEAD
+            echo
+            echo "Update compatibility: \`$FINGERPRINT\`"
+          } > "$RUNNER_TEMP/notes.md"
+          gh release create "$TAG" "$APK" --target "$GITHUB_SHA" --title "$TAG" --notes-file "$RUNNER_TEMP/notes.md"
+
+  update:
+    needs: check
+    if: needs.check.outputs.ready == 'true' && needs.check.outputs.build == 'false'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 'lts/*', cache: npm }
+      - run: npm ci
+      - name: Publish the update
+        env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+        run: npx eas-cli@latest update --channel phone --platform android --environment production --message "$(git log -1 --format=%s)" --non-interactive

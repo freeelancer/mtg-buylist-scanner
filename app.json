@@ -2,7 +2,7 @@
   "expo": {
     "name": "MTG Buylist Scanner",
     "slug": "mtg-buylist-scanner",
-    "version": "1.6.0",
+    "version": "1.6.1",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "dark",
@@ -80,7 +80,10 @@
       "policy": "fingerprint"
     },
     "updates": {
-      "url": "https://u.expo.dev/557a3040-7073-4a51-873e-0e808b66873e"
+      "url": "https://u.expo.dev/557a3040-7073-4a51-873e-0e808b66873e",
+      "requestHeaders": {
+        "expo-channel-name": "phone"
+      }
     }
   }
 }

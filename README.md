@@ -30,9 +30,13 @@ Set **Min $** to `0.50` on the Scan screen and leave **Sell all** off. Cards bel
 - **The upload file** has not been tested against every set name, so check Card Kingdom's matches before you submit.
 - **Android only** for now. It has only been used on a Pixel 8.
 
+## Install
+
+Download the newest APK from [Releases](https://github.com/freeelancer/mtg-buylist-scanner/releases) on your Android phone and open it. Android will ask you to allow installs from your browser. Small updates arrive in the app by themselves.
+
 ## Build it yourself
 
-There is no store release. You need Node.js, Java 17 and the Android SDK, plus a phone connected with USB debugging on.
+You need Node.js, Java 17 and the Android SDK, plus a phone connected with USB debugging on.
 
 ```bash
 npm install

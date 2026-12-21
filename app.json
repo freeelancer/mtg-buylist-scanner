@@ -2,7 +2,7 @@
   "expo": {
     "name": "MTG Buylist Scanner",
     "slug": "mtg-buylist-scanner",
-    "version": "1.1.0",
+    "version": "1.2.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "dark",
@@ -29,7 +29,7 @@
       "blockedPermissions": [
         "android.permission.RECORD_AUDIO"
       ],
-      "versionCode": 2
+      "versionCode": 3
     },
     "plugins": [
       "expo-asset",
@@ -55,6 +55,17 @@
       "expo-router",
       "expo-status-bar"
     ],
-    "scheme": "mtgbuylistscanner"
+    "scheme": "mtgbuylistscanner",
+    "extra": {
+      "router": {
+        "asyncRoutes": {
+          "web": true
+        }
+      },
+      "eas": {
+        "projectId": "557a3040-7073-4a51-873e-0e808b66873e"
+      }
+    },
+    "owner": "freeelancer"
   }
 }

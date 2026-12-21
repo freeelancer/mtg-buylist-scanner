@@ -42,3 +42,7 @@ yarn-error.*
 
 # downloaded MTGJSON data and local caches
 /.cache
+
+# app signing
+/credentials/
+/credentials.json

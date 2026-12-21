@@ -9,6 +9,10 @@ export const PRINTING_BY_UUID = `${SELECT} WHERE c.uuid = ?`;
 export const ALL_ALIASES = 'SELECT alias, name_id AS nameId FROM aliases';
 export const NAME_ID_BY_UUID = 'SELECT name_id AS nameId FROM cards WHERE uuid = ?';
 
+export const CARDS_DATE = "SELECT value FROM meta WHERE key = 'date'";
+export const SET_CARDS_DATE = "UPDATE meta SET value = ? WHERE key = 'date'";
+export const ALL_SET_CHECKS = 'SELECT code, size, checked FROM set_checks';
+
 export interface CardRow extends Omit<Printing, 'finishes' | 'onCardKingdom'> {
   finishes: number;
   onCk: number;

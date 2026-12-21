@@ -1,5 +1,6 @@
 import Constants from 'expo-constants';
 import { router } from 'expo-router';
+import * as Updates from 'expo-updates';
 import { useMemo, useState } from 'react';
 import { FlatList, KeyboardAvoidingView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -16,10 +17,13 @@ import { sortEntries } from '../lists/sort';
 
 const TITLES: Record<Bucket, string> = { above: 'Buying', below: 'Below min', notBuying: 'Not buying' };
 const ignore = () => {};
+/** Tells an update apart from the version that was installed. */
+const updated = Updates.isEmbeddedLaunch ? undefined : Updates.createdAt;
+const version = `Version ${Constants.expoConfig?.version}${updated ? `, updated ${updated.toLocaleString()}` : ''}`;
 
 /** Every saved card, split into the three lists. */
 export default function ListsScreen() {
-  const { catalog, prices, lists } = useAppData();
+  const { catalog, cards, prices, lists } = useAppData();
   const { state } = lists;
   const [chosen, setChosen] = useState<Bucket>('above');
   const [pickingId, setPickingId] = useState<number>();
@@ -39,9 +43,10 @@ export default function ListsScreen() {
     [sorted, state.minimum, priceMap, tab],
   );
   const save = (startNew: boolean) => (name: string) => {
-    lists.change(saveList(lists.get().state, name, sorted, startNew, new Date()));
+    lists.change(saveList(lists.get().state, name, sorted, startNew, new Date(), prices.data));
     setSheet(undefined);
   };
+  const footer = `${version}. ${cards.update ?? (cards.date ? `Cards up to ${cards.date}.` : '')}`;
   const picking = state.entries.find((e) => e.id === pickingId);
   const pickingName = picking && catalog?.find(picking.uuid)?.nameId;
 
@@ -54,6 +59,7 @@ export default function ListsScreen() {
           <Button label="Undo" disabled={!lists.canUndo} onPress={lists.undo} />
         </View>
         <View style={styles.row}>
+          <Button label="Add card" onPress={() => router.push('/add')} />
           <Button label="Save" disabled={!sorted.length} onPress={() => setSheet('save')} />
           <Button label="Export" disabled={!sorted.length} onPress={() => setSheet('export')} />
           <Button label={`Saved lists (${state.saved.length})`} onPress={() => router.push('/saved')} />
@@ -79,7 +85,7 @@ export default function ListsScreen() {
           keyboardShouldPersistTaps="handled"
           contentContainerStyle={styles.list}
           ListEmptyComponent={<Text style={styles.empty}>{lists.ready ? 'No cards here yet.' : 'Loading your cards...'}</Text>}
-          ListFooterComponent={<Text style={styles.muted}>Version {Constants.expoConfig?.version}</Text>}
+          ListFooterComponent={<Text style={styles.muted}>{footer}</Text>}
           renderItem={({ item }) => {
             const printing = catalog?.find(item.uuid)?.printing;
             return (

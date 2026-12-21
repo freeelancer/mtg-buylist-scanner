@@ -14,7 +14,8 @@ interface Props {
   minimum: number;
   onQuantity: (quantity: number) => void;
   onEditing: (editing: boolean) => void;
-  onVersion: () => void;
+  /** Without this the version is only shown. */
+  onVersion?: () => void;
 }
 
 /** One scanned card with its price, version and quantity controls. */
@@ -36,9 +37,10 @@ export function CardEntry({ entry, printing, prices, minimum, onQuantity, onEdit
         <Text style={[styles.verdict, { color: prices ? BUCKET_COLOR[bucket] : colors.muted }]} accessibilityLiveRegion="polite">
           {verdict}
         </Text>
-        <Pressable accessibilityRole="button" accessibilityLabel="Change version" style={styles.version} onPress={onVersion}>
+        <Pressable accessibilityRole="button" accessibilityLabel="Change version" disabled={!onVersion} style={styles.version} onPress={onVersion}>
           <Text style={styles.versionText} numberOfLines={2}>
-            {printing.setName} #{printing.number}, {entry.finish} ▾
+            {printing.setName} #{printing.number}, {entry.finish}
+            {onVersion ? ' ▾' : ''}
           </Text>
           {entry.uncertain && <Text style={styles.warning}>Check version</Text>}
         </Pressable>

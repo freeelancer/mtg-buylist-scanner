@@ -12,27 +12,30 @@ import { colors } from './theme';
 
 interface Props {
   printings: Printing[];
-  selected: { uuid: string; finish: Finish; quantity: number };
+  /** The card being changed; without it, one new copy is being added. */
+  selected?: { uuid: string; finish: Finish; quantity: number };
+  /** Start with the foil versions when adding a card. */
+  foilFirst?: boolean;
   prices?: Map<string, BuyPrices>;
   onPick: (version: { uuid: string; finish: Finish }, count: number) => void;
   onClose: () => void;
 }
 
-/** Every version with the scanned card's artwork, as pictures; foil and non-foil apart. */
-export function VersionPicker({ printings, selected, prices, onPick, onClose }: Props) {
-  const [foil, setFoil] = useState(selected.finish !== 'nonfoil');
-  const [count, setCount] = useState(selected.quantity);
+/** Every version with the scanned card's artwork (or every artwork when adding a card), as pictures; foil and non-foil apart. */
+export function VersionPicker({ printings, selected, foilFirst = false, prices, onPick, onClose }: Props) {
+  const [foil, setFoil] = useState(selected ? selected.finish !== 'nonfoil' : foilFirst);
+  const [count, setCount] = useState(selected?.quantity ?? 1);
   const [everyArt, setEveryArt] = useState(false);
   const [zoomed, setZoomed] = useState<Version>();
   const { regular, shiny } = useMemo(() => {
-    const artId = printings.find((p) => p.uuid === selected.uuid)?.artId;
+    const artId = printings.find((p) => p.uuid === selected?.uuid)?.artId;
     const unordered =
       everyArt || artId === undefined
         ? printings.flatMap((printing) => printing.finishes.map((finish) => ({ printing, finish })))
         : versionsWithArt(printings, artId);
-    const all = currentFirst(unordered, { uuid: selected.uuid, finish: selected.finish });
+    const all = selected ? currentFirst(unordered, selected) : unordered;
     return { regular: all.filter((v) => v.finish === 'nonfoil'), shiny: all.filter((v) => v.finish !== 'nonfoil') };
-  }, [printings, selected.uuid, selected.finish, everyArt]);
+  }, [printings, selected, everyArt]);
   const versions = foil ? shiny : regular;
   const pick = ({ printing, finish }: Version) => onPick({ uuid: printing.uuid, finish }, count);
 
@@ -53,7 +56,7 @@ export function VersionPicker({ printings, selected, prices, onPick, onClose }: 
               <Button label={`Non-foil (${regular.length})`} selected={!foil} onPress={() => setFoil(false)} />
               <Button label={`Foil (${shiny.length})`} selected={foil} onPress={() => setFoil(true)} />
             </View>
-            {selected.quantity > 1 && (
+            {selected && selected.quantity > 1 && (
               <View style={styles.copies}>
                 <Text style={styles.copiesText}>
                   Change {count} of {selected.quantity} copies
@@ -69,19 +72,21 @@ export function VersionPicker({ printings, selected, prices, onPick, onClose }: 
               keyExtractor={(v) => `${v.printing.uuid}|${v.finish}`}
               initialNumToRender={6}
               windowSize={5}
-              ListEmptyComponent={<Text style={styles.empty}>This card has no {foil ? 'foil' : 'non-foil'} version{everyArt ? '' : ' with this artwork'}.</Text>}
+              ListEmptyComponent={<Text style={styles.empty}>This card has no {foil ? 'foil' : 'non-foil'} version{everyArt || !selected ? '' : ' with this artwork'}.</Text>}
               ListFooterComponent={
-                <View style={styles.footer}>
-                  <Button
-                    label={everyArt ? 'Show only the scanned artwork' : 'Not my card? Show every version'}
-                    onPress={() => setEveryArt((e) => !e)}
-                  />
-                </View>
+                selected && (
+                  <View style={styles.footer}>
+                    <Button
+                      label={everyArt ? 'Show only the scanned artwork' : 'Not my card? Show every version'}
+                      onPress={() => setEveryArt((e) => !e)}
+                    />
+                  </View>
+                )
               }
               renderItem={({ item }) => {
                 const { printing: p, finish } = item;
                 const price = prices && priceOf(prices, { uuid: p.uuid, finish });
-                const isSelected = p.uuid === selected.uuid && finish === selected.finish;
+                const isSelected = p.uuid === selected?.uuid && finish === selected.finish;
                 return (
                   <View style={[styles.version, isSelected && styles.selected]}>
                     <Pressable accessibilityRole="imagebutton" accessibilityLabel={`Enlarge ${p.setName} ${p.number}`} onPress={() => setZoomed(item)}>
@@ -94,7 +99,7 @@ export function VersionPicker({ printings, selected, prices, onPick, onClose }: 
                       </Text>
                       <Text style={styles.muted}>{[finish === 'etched' ? 'etched foil' : '', p.label].filter(Boolean).join(', ')}</Text>
                       <Text style={styles.name}>{price !== undefined ? formatPrice(price) : prices ? 'Not buying' : ''}</Text>
-                      <Text style={styles.muted}>{isSelected ? 'Current version' : 'Tap here to choose'}</Text>
+                      <Text style={styles.muted}>{isSelected ? 'Current version' : selected ? 'Tap here to choose' : 'Tap here to add'}</Text>
                     </Pressable>
                   </View>
                 );

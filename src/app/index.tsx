@@ -9,8 +9,11 @@ import { Button } from '../components/Button';
 import { CardEntry } from '../components/CardEntry';
 import { DraftInput } from '../components/DraftInput';
 import { BUCKET_COLOR, colors } from '../components/theme';
+import { UpdateNotice } from '../components/UpdateNotice';
+import { useScanSounds } from '../components/useScanSounds';
+import { Verdict } from '../components/Verdict';
 import { VersionPicker } from '../components/VersionPicker';
-import { addScan, formatPrice, parseMinimum, setQuantity, setVersion, summarize } from '../lists/model';
+import { addScan, type Bucket, bucketOf, formatPrice, parseMinimum, priceOf, setQuantity, setVersion, summarize } from '../lists/model';
 import { findTitle, footerLines } from '../recognition/evidence';
 import { identifyArt } from '../recognition/identifyArt';
 import { parseFooter, type Ranking, rankPrintings, resolveFinish } from '../recognition/rankPrintings';
@@ -43,11 +46,15 @@ export default function ScanScreen() {
 
 function Scanner() {
   const device = useCameraDevice('back');
-  const { catalog, catalogError, prices, lists } = useAppData();
+  const { catalog, catalogError, cards: cardList, prices, lists } = useAppData();
   const { state, ready, get, change } = lists;
   const focused = useIsFocused();
   const [scan, setScan] = useState<Scan>();
   const [picking, setPicking] = useState<Scan>();
+  /** The pile named for the newest scan. */
+  const [verdict, setVerdict] = useState<{ scan: number; bucket: Bucket; uncertain: boolean }>();
+  const playSound = useScanSounds();
+  const priceMap = prices.data?.prices;
   const [checking, setChecking] = useState(0);
   const [torch, setTorch] = useState(false);
   const [cameraError, setCameraError] = useState<string>();
@@ -99,6 +106,10 @@ function Scanner() {
         const added = addScan(state, { uuid: printing.uuid, finish, uncertain, artUnknown: uncertain && !artKnown }, couldBe);
         change(added.state);
         setScan({ entryId: added.entryId, detectedUuid: best.uuid });
+        const [entry] = added.state.entries; // an unclear copy may have joined another version
+        const bucket = priceMap && bucketOf(priceOf(priceMap, entry), added.state.minimum);
+        setVerdict((last) => bucket && { scan: (last?.scan ?? 0) + 1, bucket, uncertain: entry.uncertain });
+        if (bucket && added.state.sounds) playSound(bucket);
         const { Success, Warning } = Haptics.NotificationFeedbackType;
         Haptics.notificationAsync(exact ? Success : Warning).catch(() => {});
       };
@@ -116,7 +127,7 @@ function Scanner() {
         })
         .finally(() => setChecking((n) => n - 1));
     },
-    [catalog, ready, get, change, guard],
+    [catalog, ready, get, change, guard, priceMap, playSound],
   );
   const output = useTextLines(onSample, setCameraError);
   const outputs = useMemo(() => [output], [output]);
@@ -132,7 +143,6 @@ function Scanner() {
   const pickingEntry = picking && state.entries.find((e) => e.id === picking.entryId);
   const pickingName = pickingEntry && catalog?.find(pickingEntry.uuid)?.nameId;
   const total = state.entries.reduce((sum, e) => sum + e.quantity, 0);
-  const priceMap = prices.data?.prices;
   const summary = useMemo(() => priceMap && summarize(state, priceMap), [state, priceMap]);
 
   const setPicker = (target: Scan | undefined) => {
@@ -166,6 +176,7 @@ function Scanner() {
           />
           <View style={styles.fill} />
           <Button label="Foil" selected={state.foilDefault} disabled={!ready} onPress={() => lists.configure({ foilDefault: !state.foilDefault })} />
+          <Button label="Sound" selected={state.sounds} disabled={!ready} onPress={() => lists.configure({ sounds: !state.sounds })} />
           <Button label="Light" selected={torch} onPress={() => setTorch((t) => !t)} />
         </View>
 
@@ -181,6 +192,7 @@ function Scanner() {
               onError={onCameraError}
             />
           )}
+          {verdict && <Verdict key={verdict.scan} bucket={verdict.bucket} uncertain={verdict.uncertain} />}
         </View>
 
         {summary && (
@@ -194,6 +206,7 @@ function Scanner() {
         )}
 
         <View style={styles.panel}>
+          <UpdateNotice />
           {problem && <Text style={styles.error}>{problem}</Text>}
           {checking > 0 && entry && <Text style={styles.muted}>Checking the artwork of the next card...</Text>}
           {shown && entry && printing ? (
@@ -209,6 +222,7 @@ function Scanner() {
           ) : (
             <Text style={styles.hint}>{checking > 0 ? 'Checking the artwork...' : catalog && ready ? 'Hold a card steady in front of the camera.' : 'Loading cards...'}</Text>
           )}
+          {cardList.update && <Text style={styles.muted}>{cardList.update}</Text>}
           <View style={styles.footer}>
             <Text style={[styles.muted, styles.fill]}>
               {prices.progress !== undefined
@@ -220,6 +234,7 @@ function Scanner() {
                     : 'Checking prices...'}
             </Text>
             {prices.error && <Button label="Retry" onPress={prices.refresh} />}
+            <Button label="Add" accessibilityLabel="Add a card by name" disabled={!ready} onPress={() => router.push('/add')} />
             <Button label={`Lists (${total})`} disabled={!ready} onPress={() => router.push('/lists')} />
             <Button label="Undo" disabled={!lists.canUndo} onPress={lists.undo} />
           </View>

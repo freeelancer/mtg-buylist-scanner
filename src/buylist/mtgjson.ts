@@ -4,6 +4,7 @@ import type { BuylistData, BuylistSource } from './source';
 
 const BASE = 'https://mtgjson.com/api/v5';
 const STALL_MS = 30_000;
+const WHOLE_FILE_MS = 180_000;
 /** Compressed bytes handled before the screen gets a turn (expands roughly tenfold). */
 const SLICE = 16_384;
 
@@ -35,12 +36,12 @@ export async function readPrices(
 }
 
 /** Runs a request that is cancelled when nothing arrives for a while. */
-async function withStallLimit<T>(run: (signal: AbortSignal, alive: () => void) => Promise<T>): Promise<T> {
+async function withStallLimit<T>(run: (signal: AbortSignal, alive: () => void) => Promise<T>, limit = STALL_MS): Promise<T> {
   const controller = new AbortController();
   let timer: ReturnType<typeof setTimeout> | undefined;
   const alive = () => {
     clearTimeout(timer);
-    timer = setTimeout(() => controller.abort(), STALL_MS);
+    timer = setTimeout(() => controller.abort(), limit);
   };
   alive();
   try {
@@ -49,6 +50,19 @@ async function withStallLimit<T>(run: (signal: AbortSignal, alive: () => void) =
     clearTimeout(timer);
   }
 }
+
+/** A whole file at once; the phone unpacks the compressed transfer itself. */
+const download = <T>(path: string, read: (res: Response) => Promise<T>) =>
+  withStallLimit(async (signal) => {
+    const res = await fetch(`${BASE}/${path}`, { signal });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    return read(res);
+  }, WHOLE_FILE_MS);
+
+/** Every set with its size, as CSV. */
+export const fetchSetList = () => download('csv/sets.csv', (res) => res.text());
+/** All cards of one set. MTGJSON renames CON because Windows cannot store a file with that name. */
+export const fetchSet = (code: string) => download(`${code === 'CON' ? 'CON_' : code}.json`, (res) => res.json());
 
 /** Card Kingdom buy prices as republished daily by MTGJSON. */
 export const mtgjson: BuylistSource = {

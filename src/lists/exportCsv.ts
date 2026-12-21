@@ -18,6 +18,8 @@ const cell = (value: string | number) => {
 };
 const dollars = (cents: number) => (cents / 100).toFixed(2);
 
+const toText = (rows: (string | number)[][]) => `${rows.map((r) => r.map(cell).join(',')).join('\r\n')}\r\n`;
+
 export interface ExportOptions {
   scope: ExportScope;
   minimum: number;
@@ -52,5 +54,34 @@ export function toCsv(entries: Entry[], { scope, minimum, prices, find }: Export
       ]);
     }
   }
-  return { csv: `${rows.map((r) => r.map(cell).join(',')).join('\r\n')}\r\n`, copies };
+  return { csv: toText(rows), copies };
+}
+
+/** Card Kingdom's limits for one uploaded file. */
+export const UPLOAD_LINES = 500;
+export const UPLOAD_COPIES = 5000;
+
+/**
+ * Files for Card Kingdom's sell list importer: name, edition, foil, quantity.
+ * Only cards bought at or above the minimum, split where one file would be too large.
+ */
+export function toUploadFiles(entries: Entry[], { minimum, prices, find }: Omit<ExportOptions, 'scope'>): { csv: string; copies: number }[] {
+  const files: { rows: (string | number)[][]; copies: number }[] = [];
+  for (const entry of sortEntries(entries, find)) {
+    const p = find(entry.uuid);
+    if (!p || bucketOf(priceOf(prices, entry), minimum) !== 'above') continue;
+    let left = entry.quantity;
+    while (left > 0) {
+      let file = files.at(-1);
+      if (!file || file.rows.length > UPLOAD_LINES || file.copies >= UPLOAD_COPIES) {
+        file = { rows: [['Card Name', 'Edition', 'Foil', 'Quantity']], copies: 0 };
+        files.push(file);
+      }
+      const now = Math.min(left, UPLOAD_COPIES - file.copies);
+      file.rows.push([p.name, p.setName, entry.finish === 'nonfoil' ? 0 : 1, now]);
+      file.copies += now;
+      left -= now;
+    }
+  }
+  return files.map(({ rows, copies }) => ({ csv: toText(rows), copies }));
 }

@@ -4,6 +4,7 @@
   },
   "build": {
     "phone": {
+      "channel": "phone",
       "distribution": "internal",
       "credentialsSource": "local",
       "android": {

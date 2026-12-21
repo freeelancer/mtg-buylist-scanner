@@ -42,6 +42,10 @@ export class NameIndex {
   private readonly grams = new Map<string, number[]>();
 
   constructor(rows: Iterable<{ alias: string; nameId: number }>) {
+    this.add(rows);
+  }
+
+  add(rows: Iterable<{ alias: string; nameId: number }>): void {
     for (const { alias, nameId } of rows) {
       const i = this.aliases.length;
       this.aliases.push(alias);
@@ -53,6 +57,25 @@ export class NameIndex {
         else this.grams.set(g, [i]);
       }
     }
+  }
+
+  /** Cards for a typed name, best first: whole name, start of the name, start of a word, then likely typos. */
+  search(typed: string, limit: number): number[] {
+    const query = normalizeName(typed);
+    if (query.length < 2) return [];
+    const found = new Map<number, number>();
+    for (let i = 0; i < this.aliases.length; i++) {
+      const at = ` ${this.aliases[i]}`.indexOf(` ${query}`);
+      if (at < 0) continue;
+      const rank = (at > 0 ? 2000 : this.aliases[i].length === query.length ? 0 : 1000) + this.aliases[i].length;
+      const nameId = this.nameIds[i];
+      if (rank < (found.get(nameId) ?? Number.POSITIVE_INFINITY)) found.set(nameId, rank);
+    }
+    if (!found.size) {
+      const guess = this.match(query);
+      return guess ? [guess.nameId] : [];
+    }
+    return [...found].sort((a, b) => a[1] - b[1]).slice(0, limit).map(([nameId]) => nameId);
   }
 
   match(rawTitle: string): NameMatch | undefined {

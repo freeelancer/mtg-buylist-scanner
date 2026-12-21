@@ -3,13 +3,17 @@
  *   npm run catalog            uses cached downloads when present
  *   npm run catalog -- --fresh re-downloads from MTGJSON first
  */
+import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { gunzipSync } from 'node:zlib';
-import { normalizeName } from '../src/catalog/normalize.ts';
+import { convertCard, type SourceCard } from '../src/catalog/convert.ts';
+import { parseCsv } from '../src/catalog/csv.ts';
 
 const CACHE = '.cache/mtgjson';
 const OUT = 'assets/catalog/catalog.db';
+/** Tells the app which copy it holds, so a new catalogue replaces the one on the phone. */
+const VERSION = 'assets/catalog/version.json';
 const BASE = 'https://mtgjson.com/api/v5';
 const fresh = process.argv.includes('--fresh');
 
@@ -23,60 +27,6 @@ async function load(path: string): Promise<string> {
     writeFileSync(file, Buffer.from(await res.arrayBuffer()));
   }
   return gunzipSync(readFileSync(file)).toString('utf8');
-}
-
-type Row = Record<string, string>;
-
-function* parseCsv(text: string): Generator<Row> {
-  let header: string[] | undefined;
-  let row: string[] = [];
-  let i = 0;
-  while (i < text.length) {
-    let value: string;
-    if (text[i] === '"') {
-      let end = i + 1;
-      while (true) {
-        end = text.indexOf('"', end);
-        if (end < 0) throw new Error('CSV: unterminated quote');
-        if (text[end + 1] !== '"') break;
-        end += 2;
-      }
-      value = text.slice(i + 1, end).replaceAll('""', '"');
-      i = end + 1;
-    } else {
-      let end = i;
-      while (end < text.length && text[end] !== ',' && text[end] !== '\n') end++;
-      value = text.slice(i, end).replace(/\r$/, '');
-      i = end;
-    }
-    row.push(value);
-    if (text[i] === '\r') i++;
-    if (text[i] === ',') {
-      i++;
-      if (i === text.length) row.push('');
-      continue;
-    }
-    i++; // newline or end of file
-    if (!header) header = row;
-    else yield Object.fromEntries(header.map((h, n) => [h, row[n] ?? '']));
-    row = [];
-  }
-}
-
-const list = (value: string) => value.split(',').map((v) => v.trim()).filter(Boolean);
-/** Faces whose name is printed as a title, so either one may be scanned. */
-const TITLED_BACKS = new Set(['transform', 'modal_dfc', 'split', 'aftermath', 'flip', 'reversible_card', 'meld']);
-const HIDDEN_LABELS = new Set(['boosterfun', 'legendary', 'enchantment', 'nyxtouched', 'fandfc', 'compasslanddfc', 'sunmoondfc', 'originpwdfc', 'mooneldrazidfc', 'waxingandwaningmoondfc', 'convertdfc', 'miracle', 'tombstone', 'draft', 'devoid', 'companion', 'snow', 'lesson']);
-
-function labelFor(card: Row, year: number): string {
-  const parts: string[] = [];
-  if (card.borderColor === 'borderless') parts.push('borderless');
-  if (card.frameVersion === '1997' && year >= 2015) parts.push('retro frame');
-  for (const tag of [...list(card.frameEffects), ...list(card.promoTypes)]) {
-    if (HIDDEN_LABELS.has(tag) || parts.includes(tag)) continue;
-    parts.push(tag.replace(/^extendedart$/, 'extended art').replace(/(.)foil$/, '$1 foil'));
-  }
-  return parts.join(', ');
 }
 
 const setsCsv = await load('csv/sets.csv.gz');
@@ -102,6 +52,10 @@ db.exec(`
   PRAGMA journal_mode = OFF; PRAGMA synchronous = OFF;
   CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL) WITHOUT ROWID;
   CREATE TABLE sets (id INTEGER PRIMARY KEY, code TEXT NOT NULL, name TEXT NOT NULL, year INTEGER NOT NULL, released TEXT NOT NULL);
+  -- Every paper set as last checked, so the phone can tell which sets have new cards.
+  CREATE TABLE set_checks (code TEXT PRIMARY KEY, size INTEGER NOT NULL, checked TEXT NOT NULL) WITHOUT ROWID;
+  -- Scryfall's artwork id for each art_id, so new cards can share artwork with old ones.
+  CREATE TABLE arts (art TEXT PRIMARY KEY, id INTEGER NOT NULL) WITHOUT ROWID;
   CREATE TABLE names (id INTEGER PRIMARY KEY, name TEXT NOT NULL);
   CREATE TABLE aliases (alias TEXT NOT NULL, name_id INTEGER NOT NULL, PRIMARY KEY (alias, name_id)) WITHOUT ROWID;
   CREATE TABLE cards (
@@ -114,6 +68,7 @@ const addSet = db.prepare('INSERT INTO sets VALUES (?,?,?,?,?)');
 const addName = db.prepare('INSERT INTO names VALUES (?,?)');
 const addAlias = db.prepare('INSERT OR IGNORE INTO aliases VALUES (?,?)');
 const addCard = db.prepare('INSERT INTO cards VALUES (?,?,?,?,?,?,?,?,?,?)');
+const addArt = db.prepare('INSERT INTO arts VALUES (?,?)');
 
 const setIds = new Map<string, number>();
 const nameIds = new Map<string, number>();
@@ -132,27 +87,22 @@ const idFor = (map: Map<string, number>, key: string, onNew?: (id: number) => vo
 for (const card of parseCsv(cardsCsv)) {
   const id = ids.get(card.uuid);
   const set = sets.get(card.setCode);
-  if (!id || !set || !list(card.availability).includes('paper')) continue;
-  const onCk = Boolean(id.cardKingdomId || id.cardKingdomFoilId || id.cardKingdomEtchedId) || buying.has(card.uuid);
-  if (card.language !== 'English' && !onCk) continue;
-  const front = card.side === '' || card.side === 'a';
-  if (!front && !TITLED_BACKS.has(card.layout)) continue;
-
-  const nameId = idFor(nameIds, card.name, (n) => addName.run(n, card.name));
-  for (const title of [card.faceName || card.name, card.faceFlavorName, card.flavorName, card.facePrintedName, card.printedName]) {
-    const alias = normalizeName(title ?? '');
-    if (alias) addAlias.run(alias, nameId);
-  }
-  if (!front) continue;
-
-  const finishes = list(card.finishes);
-  const bits = (finishes.includes('nonfoil') ? 1 : 0) | (finishes.includes('foil') ? 2 : 0) | (finishes.includes('etched') ? 4 : 0);
-  if (!bits) continue;
+  if (!id || !set) continue;
   const year = Number(set.releaseDate.slice(0, 4));
+  const converted = convertCard(card as unknown as SourceCard, id, year, buying.has(card.uuid));
+  if (!converted) continue;
+  const nameId = idFor(nameIds, converted.name, (n) => addName.run(n, converted.name));
+  for (const alias of converted.aliases) addAlias.run(alias, nameId);
+  const p = converted.printing;
+  if (!p) continue;
   const setId = idFor(setIds, set.code, (n) => addSet.run(n, set.code, set.name, year, set.releaseDate));
-  const artId = idFor(artIds, id.scryfallIllustrationId || `own:${card.uuid}`);
-  addCard.run(card.uuid, nameId, setId, card.number, card.artist, artId, id.scryfallId, bits, labelFor(card, year), onCk ? 1 : 0);
-  known.add(card.uuid);
+  const artId = idFor(artIds, p.art || `own:${p.uuid}`, (n) => p.art && addArt.run(p.art, n));
+  addCard.run(p.uuid, nameId, setId, p.number, p.artist, artId, p.scryfallId, p.finishes, p.label, p.onCk ? 1 : 0);
+  known.add(p.uuid);
+}
+const addCheck = db.prepare('INSERT INTO set_checks VALUES (?,?,?)');
+for (const set of sets.values()) {
+  if (set.isOnlineOnly !== 'true') addCheck.run(set.code, Number(set.totalSetSize), prices.meta.date);
 }
 
 const unmatched = [...buying].filter((uuid) => !known.has(uuid)).length;
@@ -162,6 +112,8 @@ addMeta.run('unmatched', String(unmatched));
 db.exec('COMMIT; CREATE INDEX cards_name ON cards (name_id); CREATE UNIQUE INDEX cards_uuid ON cards (uuid); VACUUM;');
 db.close();
 renameSync(tmp, OUT);
+const hash = createHash('sha256').update(readFileSync(OUT)).digest('hex').slice(0, 8);
+writeFileSync(VERSION, `${JSON.stringify({ file: `catalog-${prices.meta.date}-${hash}.db` })}\n`);
 console.log(
   `${known.size} printings, ${nameIds.size} names, ${artIds.size} artworks, ` +
     `${unmatched} buylist entries without a card (tokens etc.), ${(statSync(OUT).size / 1e6).toFixed(1)} MB, data ${prices.meta.date}`,

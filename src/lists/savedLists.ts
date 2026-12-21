@@ -1,11 +1,12 @@
-import type { Entry, ListsState, SavedList } from './model';
+import type { BuylistData } from '../buylist/source';
+import { type Entry, type ListsState, priceOf, type SavedList, versionKey } from './model';
 import { type FindPrinting, sortEntries } from './sort';
 
 /** Puts lists together: the same printing and finish becomes one entry with the total quantity. */
 export function mergeEntries(groups: readonly Entry[][], firstId: number): Entry[] {
   const merged = new Map<string, Entry>();
   for (const entry of groups.flat()) {
-    const key = `${entry.uuid}|${entry.finish}`;
+    const key = versionKey(entry);
     const found = merged.get(key);
     if (found) {
       found.quantity += entry.quantity;
@@ -17,8 +18,18 @@ export function mergeEntries(groups: readonly Entry[][], firstId: number): Entry
   return [...merged.values()];
 }
 
-const store = (state: ListsState, name: string, entries: Entry[], now: Date): ListsState => {
+function pricesNow(entries: Entry[], { date, prices }: BuylistData): SavedList['priced'] {
+  const cents: Record<string, number> = {};
+  for (const entry of entries) {
+    const price = priceOf(prices, entry);
+    if (price !== undefined) cents[versionKey(entry)] = price;
+  }
+  return { date, cents };
+}
+
+const store = (state: ListsState, name: string, entries: Entry[], now: Date, prices?: BuylistData): ListsState => {
   const list: SavedList = { id: state.nextId, name: name.trim() || defaultName(now), savedAt: now.toISOString(), entries };
+  if (prices) list.priced = pricesNow(entries, prices);
   return { ...state, nextId: state.nextId + 1, saved: [list, ...state.saved] };
 };
 
@@ -28,17 +39,17 @@ export const defaultName = (now: Date) => {
 };
 
 /** Saves the scanned cards, given in the order to keep; `startNew` also empties the scan list. */
-export function saveList(state: ListsState, name: string, sorted: Entry[], startNew: boolean, now: Date): ListsState {
+export function saveList(state: ListsState, name: string, sorted: Entry[], startNew: boolean, now: Date, prices?: BuylistData): ListsState {
   if (!sorted.length) return state;
-  const next = store(state, name, sorted, now);
+  const next = store(state, name, sorted, now, prices);
   return startNew ? { ...next, entries: [] } : next;
 }
 
 /** Adds one new list with the cards of all chosen lists; the originals stay. */
-export function combineLists(state: ListsState, ids: ReadonlySet<number>, name: string, find: FindPrinting, now: Date): ListsState {
+export function combineLists(state: ListsState, ids: ReadonlySet<number>, name: string, find: FindPrinting, now: Date, prices?: BuylistData): ListsState {
   const chosen = state.saved.filter((l) => ids.has(l.id));
   if (chosen.length < 2) return state;
-  return store(state, name, sortEntries(mergeEntries(chosen.map((l) => l.entries), 1), find), now);
+  return store(state, name, sortEntries(mergeEntries(chosen.map((l) => l.entries), 1), find), now, prices);
 }
 
 export function deleteLists(state: ListsState, ids: ReadonlySet<number>): ListsState {

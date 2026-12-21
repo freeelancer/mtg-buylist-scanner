@@ -19,6 +19,8 @@ export interface SavedList {
   /** ISO date and time. */
   savedAt: string;
   entries: Entry[];
+  /** Buy prices when it was saved. Lists saved before version 1.5 have none. */
+  priced?: { date: string; cents: Record<string, number> };
 }
 
 export interface ListsState {
@@ -29,10 +31,12 @@ export interface ListsState {
   /** Minimum buy price in cents; 0 means no minimum. */
   minimum: number;
   foilDefault: boolean;
+  /** Play a sound for each scan. */
+  sounds: boolean;
   saved: SavedList[]; // newest first
 }
 
-export const EMPTY: ListsState = { entries: [], nextId: 1, corrections: {}, minimum: 0, foilDefault: false, saved: [] };
+export const EMPTY: ListsState = { entries: [], nextId: 1, corrections: {}, minimum: 0, foilDefault: false, sounds: true, saved: [] };
 export const MAX_QUANTITY = 9999;
 
 export type Bucket = 'above' | 'below' | 'notBuying';
@@ -44,6 +48,9 @@ export function bucketOf(price: number | undefined, minimum: number): Bucket {
 }
 
 export const priceOf = (prices: Map<string, BuyPrices>, entry: { uuid: string; finish: Finish }) => prices.get(entry.uuid)?.[entry.finish];
+
+/** Identifies a version: the same printing in the same finish. */
+export const versionKey = ({ uuid, finish }: { uuid: string; finish: Finish }) => `${uuid}|${finish}`;
 
 export interface Detection {
   uuid: string;
@@ -138,6 +145,9 @@ export function parseMinimum(text: string): number | undefined {
 
 export const formatPrice = (cents: number) => `$${(cents / 100).toFixed(2)}`;
 
+/** "+$1.50", "-$0.20" or "no change". */
+export const formatChange = (cents: number) => (cents ? `${cents > 0 ? '+' : '-'}${formatPrice(Math.abs(cents))}` : 'no change');
+
 export interface Summary {
   /** Copies (not lines) in each list. */
   counts: Record<Bucket, number>;
@@ -172,6 +182,6 @@ export function parseLists(text: string): ListsState {
     const to = typeof value === 'string' ? value : value.uuid;
     if (from !== to) corrections[from] = to;
   }
-  const { entries, nextId, minimum = EMPTY.minimum, foilDefault = EMPTY.foilDefault } = saved as ListsState;
-  return { entries, nextId, corrections, minimum, foilDefault, saved: Array.isArray(saved.saved) ? saved.saved : [] };
+  const { entries, nextId, minimum = EMPTY.minimum, foilDefault = EMPTY.foilDefault, sounds = EMPTY.sounds } = saved as ListsState;
+  return { entries, nextId, corrections, minimum, foilDefault, sounds, saved: Array.isArray(saved.saved) ? saved.saved : [] };
 }

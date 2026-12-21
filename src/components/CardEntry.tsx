@@ -1,7 +1,7 @@
 import { Image } from 'expo-image';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { cardImage } from '../catalog/cardImage';
-import { bucketOf, type Entry, formatPrice, MAX_QUANTITY, priceOf } from '../lists/model';
+import { bucketOf, type Entry, formatPrice, MAX_QUANTITY, type Pile, type PileRules, pileOf, priceOf } from '../lists/model';
 import type { BuyPrices, Printing } from '../types';
 import { Button } from './Button';
 import { DraftInput } from './DraftInput';
@@ -11,17 +11,20 @@ interface Props {
   entry: Entry;
   printing: Printing;
   prices?: Map<string, BuyPrices>;
-  minimum: number;
+  rules: PileRules;
   onQuantity: (quantity: number) => void;
+  onPile: (pile: Pile) => void;
   onEditing: (editing: boolean) => void;
   /** Without this the version is only shown. */
   onVersion?: () => void;
 }
 
 /** One scanned card with its price, version and quantity controls. */
-export function CardEntry({ entry, printing, prices, minimum, onQuantity, onEditing, onVersion }: Props) {
+export function CardEntry({ entry, printing, prices, rules, onQuantity, onPile, onEditing, onVersion }: Props) {
   const price = prices && priceOf(prices, entry);
-  const bucket = bucketOf(price, minimum);
+  const bucket = bucketOf(price, rules.minimum);
+  const pile = pileOf(entry, price, rules);
+  const copies = entry.quantity > 1 ? ` (${entry.quantity})` : '';
   const verdict = !prices
     ? 'Prices not loaded yet'
     : price === undefined
@@ -56,6 +59,16 @@ export function CardEntry({ entry, printing, prices, minimum, onQuantity, onEdit
           />
           <Button label="+1" accessibilityLabel="One more" disabled={entry.quantity >= MAX_QUANTITY} onPress={() => onQuantity(entry.quantity + 1)} />
         </View>
+        {rules.sellAll ? (
+          <Text style={styles.versionText}>Sell all is on</Text>
+        ) : (
+          (prices || entry.pile) && (
+            <View style={styles.quantity}>
+              <Button label={`Sell${copies}`} selected={pile === 'sell'} onPress={() => onPile('sell')} />
+              <Button label={`Keep${copies}`} selected={pile === 'keep'} onPress={() => onPile('keep')} />
+            </View>
+          )
+        )}
       </View>
     </View>
   );

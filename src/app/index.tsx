@@ -13,7 +13,7 @@ import { UpdateNotice } from '../components/UpdateNotice';
 import { useScanSounds } from '../components/useScanSounds';
 import { Verdict } from '../components/Verdict';
 import { VersionPicker } from '../components/VersionPicker';
-import { addScan, type Bucket, bucketOf, formatPrice, parseMinimum, priceOf, setQuantity, setVersion, summarize } from '../lists/model';
+import { addScan, type Bucket, bucketOf, formatPrice, type Pile, parseMinimum, pileOf, priceOf, setPile, setQuantity, setVersion, summarize } from '../lists/model';
 import { findTitle, footerLines } from '../recognition/evidence';
 import { identifyArt } from '../recognition/identifyArt';
 import { parseFooter, type Ranking, rankPrintings, resolveFinish } from '../recognition/rankPrintings';
@@ -52,7 +52,7 @@ function Scanner() {
   const [scan, setScan] = useState<Scan>();
   const [picking, setPicking] = useState<Scan>();
   /** The pile named for the newest scan. */
-  const [verdict, setVerdict] = useState<{ scan: number; bucket: Bucket; uncertain: boolean }>();
+  const [verdict, setVerdict] = useState<{ scan: number; bucket: Bucket; pile: Pile; uncertain: boolean }>();
   const playSound = useScanSounds();
   const priceMap = prices.data?.prices;
   const [checking, setChecking] = useState(0);
@@ -107,8 +107,10 @@ function Scanner() {
         change(added.state);
         setScan({ entryId: added.entryId, detectedUuid: best.uuid });
         const [entry] = added.state.entries; // an unclear copy may have joined another version
-        const bucket = priceMap && bucketOf(priceOf(priceMap, entry), added.state.minimum);
-        setVerdict((last) => bucket && { scan: (last?.scan ?? 0) + 1, bucket, uncertain: entry.uncertain });
+        const price = priceMap && priceOf(priceMap, entry);
+        const bucket = priceMap && bucketOf(price, added.state.minimum);
+        const pile = pileOf(entry, price, added.state);
+        setVerdict((last) => bucket && { scan: (last?.scan ?? 0) + 1, bucket, pile, uncertain: entry.uncertain });
         if (bucket && added.state.sounds) playSound(bucket);
         const { Success, Warning } = Haptics.NotificationFeedbackType;
         Haptics.notificationAsync(exact ? Success : Warning).catch(() => {});
@@ -162,6 +164,7 @@ function Scanner() {
     <SafeAreaView style={styles.screen}>
       <KeyboardAvoidingView style={styles.fill} behavior="padding">
         <View style={styles.controls}>
+          <Button label="Sell all" selected={state.sellAll} disabled={!ready} onPress={() => lists.configure({ sellAll: !state.sellAll })} />
           <Text style={styles.text}>Min $</Text>
           <DraftInput
             value={state.minimum ? (state.minimum / 100).toFixed(2) : ''}
@@ -174,7 +177,6 @@ function Scanner() {
               if (ready && minimum !== undefined) lists.configure({ minimum });
             }}
           />
-          <View style={styles.fill} />
           <Button label="Foil" selected={state.foilDefault} disabled={!ready} onPress={() => lists.configure({ foilDefault: !state.foilDefault })} />
           <Button label="Sound" selected={state.sounds} disabled={!ready} onPress={() => lists.configure({ sounds: !state.sounds })} />
           <Button label="Light" selected={torch} onPress={() => setTorch((t) => !t)} />
@@ -192,7 +194,7 @@ function Scanner() {
               onError={onCameraError}
             />
           )}
-          {verdict && <Verdict key={verdict.scan} bucket={verdict.bucket} uncertain={verdict.uncertain} />}
+          {verdict && <Verdict key={verdict.scan} bucket={verdict.bucket} pile={verdict.pile} uncertain={verdict.uncertain} />}
         </View>
 
         {summary && (
@@ -214,8 +216,9 @@ function Scanner() {
               entry={entry}
               printing={printing}
               prices={priceMap}
-              minimum={state.minimum}
+              rules={state}
               onQuantity={(quantity) => change(setQuantity(get().state, entry.id, quantity))}
+              onPile={(pile) => change(setPile(get().state, entry.id, pile))}
               onEditing={onEditing}
               onVersion={() => setPicker(shown)}
             />
@@ -258,7 +261,7 @@ const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.background },
   fill: { flex: 1 },
   center: { alignItems: 'center', justifyContent: 'center', gap: 16, padding: 24 },
-  controls: { flexDirection: 'row', alignItems: 'center', gap: 8, padding: 8 },
+  controls: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8, padding: 8 },
   camera: { flex: 1, overflow: 'hidden' },
   counts: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', gap: 8, paddingHorizontal: 12, paddingVertical: 8, backgroundColor: colors.surface },
   count: { fontSize: 14, fontWeight: '600' },

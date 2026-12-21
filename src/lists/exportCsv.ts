@@ -1,5 +1,5 @@
 import type { BuyPrices } from '../types';
-import { type Bucket, bucketOf, type Entry, priceOf } from './model';
+import { type Bucket, bucketOf, type Entry, type PileRules, pileOf, priceOf } from './model';
 import { type FindPrinting, sortEntries } from './sort';
 
 /** Which of the three lists go into the file. */
@@ -20,17 +20,16 @@ const dollars = (cents: number) => (cents / 100).toFixed(2);
 
 const toText = (rows: (string | number)[][]) => `${rows.map((r) => r.map(cell).join(',')).join('\r\n')}\r\n`;
 
-export interface ExportOptions {
+export interface ExportOptions extends PileRules {
   scope: ExportScope;
-  minimum: number;
   prices: Map<string, BuyPrices>;
   find: FindPrinting;
 }
 
 /** Spreadsheet text with one line per entry: each list in turn, sorted within itself. */
-export function toCsv(entries: Entry[], { scope, minimum, prices, find }: ExportOptions): { csv: string; copies: number } {
+export function toCsv(entries: Entry[], { scope, minimum, sellAll, prices, find }: ExportOptions): { csv: string; copies: number } {
   const rows: (string | number)[][] = [
-    ['List', 'Quantity', 'Name', 'Set', 'Set code', 'Number', 'Finish', 'Buy price', 'Total', 'Note'],
+    ['List', 'Quantity', 'Name', 'Set', 'Set code', 'Number', 'Finish', 'Buy price', 'Total', 'Pile', 'Note'],
   ];
   let copies = 0;
   const sorted = sortEntries(entries, find);
@@ -50,6 +49,7 @@ export function toCsv(entries: Entry[], { scope, minimum, prices, find }: Export
         entry.finish,
         price === undefined ? '' : dollars(price),
         price === undefined ? '' : dollars(price * entry.quantity),
+        pileOf(entry, price, { minimum, sellAll }) === 'sell' ? 'Sell' : 'Keep',
         entry.uncertain ? 'Check version' : '',
       ]);
     }
@@ -63,13 +63,14 @@ export const UPLOAD_COPIES = 5000;
 
 /**
  * Files for Card Kingdom's sell list importer: name, edition, foil, quantity.
- * Only cards bought at or above the minimum, split where one file would be too large.
+ * Only cards in the sell pile that are being bought, split where one file would be too large.
  */
-export function toUploadFiles(entries: Entry[], { minimum, prices, find }: Omit<ExportOptions, 'scope'>): { csv: string; copies: number }[] {
+export function toUploadFiles(entries: Entry[], { prices, find, ...rules }: Omit<ExportOptions, 'scope'>): { csv: string; copies: number }[] {
   const files: { rows: (string | number)[][]; copies: number }[] = [];
   for (const entry of sortEntries(entries, find)) {
     const p = find(entry.uuid);
-    if (!p || bucketOf(priceOf(prices, entry), minimum) !== 'above') continue;
+    const price = priceOf(prices, entry);
+    if (!p || price === undefined || pileOf(entry, price, rules) !== 'sell') continue;
     let left = entry.quantity;
     while (left > 0) {
       let file = files.at(-1);

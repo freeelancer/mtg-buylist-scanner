@@ -20,7 +20,7 @@ const NONE = 'There are no cards in that selection.';
 /** Writes the chosen cards to a CSV file and opens the phone's share menu. */
 export function ExportSheet({ name, entries, onClose }: Props) {
   const { catalog, prices, lists } = useAppData();
-  const { minimum } = lists.state;
+  const { minimum, sellAll } = lists.state;
   const [message, setMessage] = useState<string>();
   const [busy, setBusy] = useState(false);
   const priceMap = prices.data?.prices;
@@ -42,7 +42,7 @@ export function ExportSheet({ name, entries, onClose }: Props) {
   const run = (scope: ExportScope) =>
     attempt(async () => {
       if (!catalog || !priceMap) return;
-      const { csv, copies } = toCsv(entries, { scope, minimum, prices: priceMap, find: (uuid) => catalog.find(uuid)?.printing });
+      const { csv, copies } = toCsv(entries, { scope, minimum, sellAll, prices: priceMap, find: (uuid) => catalog.find(uuid)?.printing });
       if (!copies) return setMessage(NONE);
       await shareFile(name, 'csv', `\ufeff${csv}`, 'Export cards'); // the mark makes Excel read accented names correctly
       onClose();
@@ -51,7 +51,7 @@ export function ExportSheet({ name, entries, onClose }: Props) {
   const upload = () =>
     attempt(async () => {
       if (!catalog || !priceMap) return;
-      const files = toUploadFiles(entries, { minimum, prices: priceMap, find: (uuid) => catalog.find(uuid)?.printing }).map((f) => f.csv);
+      const files = toUploadFiles(entries, { minimum, sellAll, prices: priceMap, find: (uuid) => catalog.find(uuid)?.printing }).map((f) => f.csv);
       if (!files.length) return setMessage(NONE);
       if (files.length > 1) return setParts(files);
       await sharePart(files, 0);
@@ -75,7 +75,7 @@ export function ExportSheet({ name, entries, onClose }: Props) {
     <Sheet title="Export" onClose={onClose}>
       <Button label="Card Kingdom upload file" selected disabled={disabled} onPress={upload} />
       <Text style={styles.note}>
-        Cards to sell{minimum > 0 ? ` at ${formatPrice(minimum)} or more` : ''}. Upload it on a computer at cardkingdom.com/static/csvImport and check their matches before sending.
+        Cards in your sell pile that Card Kingdom is buying. Upload it on a computer at cardkingdom.com/static/csvImport and check their matches before sending.
       </Text>
       <Text style={styles.heading}>Spreadsheet (CSV)</Text>
       <Button label={minimum > 0 ? 'All buying, including below minimum' : 'Only cards being bought'} disabled={disabled} onPress={() => run('buying')} />

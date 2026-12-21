@@ -1,5 +1,8 @@
 import type { BuyPrices, Finish } from '../types';
 
+/** Where a card goes after scanning. */
+export type Pile = 'sell' | 'keep';
+
 /** One line in the lists: a printing + finish and how many copies were scanned. */
 export interface Entry {
   id: number;
@@ -10,6 +13,8 @@ export interface Entry {
   uncertain: boolean;
   /** The artwork itself was a guess, not just the set or finish. */
   artUnknown: boolean;
+  /** The user's own choice; without one the price decides. */
+  pile?: Pile;
 }
 
 /** A named copy of scanned cards. */
@@ -31,12 +36,14 @@ export interface ListsState {
   /** Minimum buy price in cents; 0 means no minimum. */
   minimum: number;
   foilDefault: boolean;
+  /** Every card goes to the sell pile, whatever was chosen or the price. */
+  sellAll: boolean;
   /** Play a sound for each scan. */
   sounds: boolean;
   saved: SavedList[]; // newest first
 }
 
-export const EMPTY: ListsState = { entries: [], nextId: 1, corrections: {}, minimum: 0, foilDefault: false, sounds: true, saved: [] };
+export const EMPTY: ListsState = { entries: [], nextId: 1, corrections: {}, minimum: 0, foilDefault: false, sellAll: false, sounds: true, saved: [] };
 export const MAX_QUANTITY = 9999;
 
 export type Bucket = 'above' | 'below' | 'notBuying';
@@ -46,6 +53,19 @@ export function bucketOf(price: number | undefined, minimum: number): Bucket {
   if (price === undefined) return 'notBuying';
   return price >= minimum ? 'above' : 'below';
 }
+
+export type PileRules = Pick<ListsState, 'minimum' | 'sellAll'>;
+
+/** The sell-all switch comes first, then the user's choice, then whether the price reaches the minimum. */
+export function pileOf(entry: Pick<Entry, 'pile'>, price: number | undefined, { minimum, sellAll }: PileRules): Pile {
+  if (sellAll) return 'sell';
+  return entry.pile ?? (bucketOf(price, minimum) === 'above' ? 'sell' : 'keep');
+}
+
+export const setPile = (state: ListsState, id: number, pile: Pile): ListsState => ({
+  ...state,
+  entries: state.entries.map((e) => (e.id === id ? { ...e, pile } : e)),
+});
 
 export const priceOf = (prices: Map<string, BuyPrices>, entry: { uuid: string; finish: Finish }) => prices.get(entry.uuid)?.[entry.finish];
 
@@ -115,7 +135,7 @@ export function setVersion(
       const grown = { ...other, ...settled, quantity: Math.min(other.quantity + moving, MAX_QUANTITY) };
       return { state: { ...state, entries: state.entries.map((e) => (e === entry ? rest : e === other ? grown : e)) }, entryId: other.id };
     }
-    const split: Entry = { ...settled, id: state.nextId, quantity: moving };
+    const split: Entry = { ...settled, ...(entry.pile && { pile: entry.pile }), id: state.nextId, quantity: moving };
     return {
       state: { ...state, nextId: state.nextId + 1, entries: state.entries.flatMap((e) => (e === entry ? [rest, split] : [e])) },
       entryId: split.id,
@@ -166,6 +186,18 @@ export function summarize({ entries, minimum }: Pick<ListsState, 'entries' | 'mi
   return summary;
 }
 
+/** Copies in each pile, and what Card Kingdom pays for the sell pile. */
+export function countPiles(entries: Entry[], rules: PileRules, prices: Map<string, BuyPrices>): Record<Pile, number> & { value: number } {
+  const count = { sell: 0, keep: 0, value: 0 };
+  for (const entry of entries) {
+    const price = priceOf(prices, entry);
+    const pile = pileOf(entry, price, rules);
+    count[pile] += entry.quantity;
+    if (pile === 'sell') count.value += (price ?? 0) * entry.quantity;
+  }
+  return count;
+}
+
 /** Puts the cards and saved lists back as they were, keeping the current settings. */
 export function restoreCards(state: ListsState, previous: ListsState): ListsState {
   return { ...state, entries: previous.entries, corrections: previous.corrections, saved: previous.saved };
@@ -182,6 +214,6 @@ export function parseLists(text: string): ListsState {
     const to = typeof value === 'string' ? value : value.uuid;
     if (from !== to) corrections[from] = to;
   }
-  const { entries, nextId, minimum = EMPTY.minimum, foilDefault = EMPTY.foilDefault, sounds = EMPTY.sounds } = saved as ListsState;
-  return { entries, nextId, corrections, minimum, foilDefault, sounds, saved: Array.isArray(saved.saved) ? saved.saved : [] };
+  const { entries, nextId, minimum = EMPTY.minimum, foilDefault = EMPTY.foilDefault, sellAll = EMPTY.sellAll, sounds = EMPTY.sounds } = saved as ListsState;
+  return { entries, nextId, corrections, minimum, foilDefault, sellAll, sounds, saved: Array.isArray(saved.saved) ? saved.saved : [] };
 }

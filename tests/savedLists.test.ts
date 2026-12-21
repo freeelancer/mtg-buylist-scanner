@@ -84,14 +84,14 @@ describe('saved lists', () => {
 
 describe('export', () => {
   const { entries } = scan(['c', 'nonfoil', 4], ['a', 'nonfoil', 2], ['b', 'nonfoil', 1]);
-  const options = { minimum: 100, prices, find } as const;
+  const options = { minimum: 100, sellAll: false, prices, find } as const;
   it('writes every list, escaping commas and quotes', () => {
     const { csv, copies } = toCsv(entries, { ...options, scope: 'all' });
     expect(csv.split('\r\n')).toEqual([
-      'List,Quantity,Name,Set,Set code,Number,Finish,Buy price,Total,Note',
-      'Buying,1,"Arcane, ""Odd""",Beta,BET,9,nonfoil,2.00,2.00,',
-      '"Buying, below minimum",2,Bolt,Beta,BET,10,nonfoil,0.50,1.00,',
-      'Not buying,4,Zap,Alpha,ALP,A2,nonfoil,,,',
+      'List,Quantity,Name,Set,Set code,Number,Finish,Buy price,Total,Pile,Note',
+      'Buying,1,"Arcane, ""Odd""",Beta,BET,9,nonfoil,2.00,2.00,Sell,',
+      '"Buying, below minimum",2,Bolt,Beta,BET,10,nonfoil,0.50,1.00,Keep,',
+      'Not buying,4,Zap,Alpha,ALP,A2,nonfoil,,,Keep,',
       '',
     ]);
     expect(copies).toBe(7);

@@ -16,7 +16,8 @@ const isEntry = (e: Partial<Entry> | null) =>
   FINISHES.includes(e.finish as never) &&
   Number.isInteger(e.quantity) &&
   (e.quantity as number) > 0 &&
-  (e.quantity as number) <= MAX_QUANTITY;
+  (e.quantity as number) <= MAX_QUANTITY &&
+  (e.pile === undefined || e.pile === 'sell' || e.pile === 'keep');
 const isPriced = (p: SavedList['priced'] | null) =>
   p === undefined || (typeof p?.date === 'string' && typeof p.cents === 'object' && p.cents !== null && Object.values(p.cents).every(Number.isInteger));
 const areEntries = (value: unknown) => Array.isArray(value) && value.every(isEntry);

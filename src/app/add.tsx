@@ -9,7 +9,7 @@ import { CardEntry } from '../components/CardEntry';
 import { colors } from '../components/theme';
 import { VersionPicker } from '../components/VersionPicker';
 import { cardImage } from '../catalog/cardImage';
-import { addScan, setQuantity } from '../lists/model';
+import { addScan, setPile, setQuantity } from '../lists/model';
 
 const MAX_RESULTS = 40;
 const ignore = () => {};
@@ -78,8 +78,9 @@ export default function AddScreen() {
               entry={entry}
               printing={printing}
               prices={priceMap}
-              minimum={state.minimum}
+              rules={state}
               onQuantity={(quantity) => lists.change(setQuantity(lists.get().state, entry.id, quantity))}
+              onPile={(pile) => lists.change(setPile(lists.get().state, entry.id, pile))}
               onEditing={ignore}
             />
           </View>

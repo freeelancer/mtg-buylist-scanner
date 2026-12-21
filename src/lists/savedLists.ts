@@ -13,6 +13,7 @@ export function mergeEntries(groups: readonly Entry[][], firstId: number): Entry
       // Still worth checking when any of the copies was.
       found.uncertain ||= entry.uncertain;
       found.artUnknown ||= entry.artUnknown;
+      if (found.pile !== entry.pile) delete found.pile; // the lists disagree, so the price decides
     } else merged.set(key, { ...entry, id: firstId + merged.size });
   }
   return [...merged.values()];

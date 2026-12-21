@@ -11,7 +11,7 @@ import { ExportSheet } from '../components/ExportSheet';
 import { NameSheet } from '../components/NameSheet';
 import { colors } from '../components/theme';
 import { VersionPicker } from '../components/VersionPicker';
-import { type Bucket, bucketOf, formatPrice, priceOf, setQuantity, setVersion, summarize } from '../lists/model';
+import { type Bucket, bucketOf, countPiles, formatPrice, priceOf, setPile, setQuantity, setVersion, summarize } from '../lists/model';
 import { defaultName, saveList } from '../lists/savedLists';
 import { sortEntries } from '../lists/sort';
 
@@ -30,6 +30,7 @@ export default function ListsScreen() {
   const [sheet, setSheet] = useState<'save' | 'export'>();
   const priceMap = prices.data?.prices;
   const summary = useMemo(() => priceMap && summarize(state, priceMap), [state, priceMap]);
+  const piles = useMemo(() => priceMap && countPiles(state.entries, state, priceMap), [state, priceMap]);
 
   const tabs: Bucket[] = state.minimum > 0 ? ['above', 'below', 'notBuying'] : ['above', 'notBuying'];
   const tab = tabs.includes(chosen) ? chosen : 'above';
@@ -64,16 +65,19 @@ export default function ListsScreen() {
           <Button label="Export" disabled={!sorted.length} onPress={() => setSheet('export')} />
           <Button label={`Saved lists (${state.saved.length})`} onPress={() => router.push('/saved')} />
         </View>
-        {summary ? (
+        {summary && piles ? (
           <>
             <View style={styles.row}>
               {tabs.map((b) => (
                 <Button key={b} label={`${TITLES[b]} (${summary.counts[b]})`} selected={b === tab} onPress={() => setChosen(b)} />
               ))}
             </View>
-            <Text style={styles.muted}>
-              {state.minimum > 0 ? `Buying at ${formatPrice(state.minimum)} or more` : 'Buying'}: {formatPrice(summary.value)} in total
-            </Text>
+            <View style={styles.row}>
+              <Text style={[styles.piles, styles.fill]}>
+                Sell {piles.sell} ({formatPrice(piles.value)}), keep {piles.keep}
+              </Text>
+              <Button label="Sell all" selected={state.sellAll} disabled={!lists.ready} onPress={() => lists.configure({ sellAll: !state.sellAll })} />
+            </View>
           </>
         ) : (
           <Text style={styles.muted}>Prices are not loaded yet, so all cards are shown together.</Text>
@@ -95,8 +99,9 @@ export default function ListsScreen() {
                     entry={item}
                     printing={printing}
                     prices={priceMap}
-                    minimum={state.minimum}
+                    rules={state}
                     onQuantity={(quantity) => lists.change(setQuantity(lists.get().state, item.id, quantity))}
+                    onPile={(pile) => lists.change(setPile(lists.get().state, item.id, pile))}
                     onEditing={ignore}
                     onVersion={() => setPickingId(item.id)}
                   />
@@ -142,6 +147,7 @@ const styles = StyleSheet.create({
   row: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8, padding: 8 },
   list: { padding: 8, gap: 8 },
   card: { backgroundColor: colors.surface, borderRadius: 12, padding: 12, gap: 8 },
+  piles: { color: colors.text, fontSize: 16, fontWeight: '600' },
   empty: { color: colors.text, fontSize: 16, padding: 24, textAlign: 'center' },
   muted: { color: colors.muted, fontSize: 13, paddingHorizontal: 12 },
   error: { color: colors.error, fontSize: 13, paddingHorizontal: 12 },

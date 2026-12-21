@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { applyBackup, makeBackup, readBackup } from '../src/lists/backup';
 import { toUploadFiles, UPLOAD_COPIES, UPLOAD_LINES } from '../src/lists/exportCsv';
-import { addScan, EMPTY, type Entry, formatChange, parseLists } from '../src/lists/model';
+import { addScan, EMPTY, type Entry, countPiles, formatChange, type Pile, parseLists, pileOf, setPile, setVersion } from '../src/lists/model';
 import { priceChanges } from '../src/lists/priceChanges';
-import { saveList } from '../src/lists/savedLists';
+import { mergeEntries, saveList } from '../src/lists/savedLists';
 import { NameIndex } from '../src/recognition/nameIndex';
 import type { BuyPrices, Finish, Printing } from '../src/types';
 import { hasCatalog, openCatalog } from './catalogHelper';
@@ -17,21 +17,57 @@ const find = (uuid: string): Printing => ({
 describe('Card Kingdom upload file', () => {
   const prices = new Map<string, BuyPrices>([['a', { nonfoil: 300, foil: 900 }], ['odd', { etched: 100 }], ['low', { nonfoil: 5 }]]);
   it('lists only cards bought at the minimum or more', () => {
-    const files = toUploadFiles([entry(1, 'a', 2), entry(2, 'a', 1, 'foil'), entry(3, 'odd', 4, 'etched'), entry(4, 'low', 9), entry(5, 'none', 9)], { minimum: 100, prices, find });
+    const files = toUploadFiles([entry(1, 'a', 2), entry(2, 'a', 1, 'foil'), entry(3, 'odd', 4, 'etched'), entry(4, 'low', 9), entry(5, 'none', 9)], { minimum: 100, sellAll: false, prices, find });
     expect(files).toHaveLength(1);
     expect(files[0].copies).toBe(7);
     expect(files[0].csv.split('\r\n').sort()).toEqual(['', '"Odd, ""Card""",Alpha,1,4', 'Card Name,Edition,Foil,Quantity', 'Card a,Alpha,0,2', 'Card a,Alpha,1,1'].sort());
   });
   it('gives no file when nothing is bought', () => {
-    expect(toUploadFiles([entry(1, 'none', 1)], { minimum: 0, prices, find })).toEqual([]);
+    expect(toUploadFiles([entry(1, 'none', 1)], { minimum: 0, sellAll: false, prices, find })).toEqual([]);
   });
   it('splits at the line and copy limits without losing copies', () => {
     const many = Array.from({ length: 1201 }, (_, i) => entry(i, `x${i}`, 1));
     const all = new Map(many.map((e) => [e.uuid, { nonfoil: 100 }]));
-    const lines = toUploadFiles(many, { minimum: 0, prices: all, find }).map((f) => f.csv.trim().split('\r\n').length - 1);
+    const lines = toUploadFiles(many, { minimum: 0, sellAll: false, prices: all, find }).map((f) => f.csv.trim().split('\r\n').length - 1);
     expect(lines).toEqual([UPLOAD_LINES, UPLOAD_LINES, 201]);
-    const copies = toUploadFiles([entry(1, 'a', 9000), entry(2, 'a', 3000, 'foil')], { minimum: 0, prices, find }).map((f) => f.copies);
+    const copies = toUploadFiles([entry(1, 'a', 9000), entry(2, 'a', 3000, 'foil')], { minimum: 0, sellAll: false, prices, find }).map((f) => f.copies);
     expect(copies).toEqual([UPLOAD_COPIES, UPLOAD_COPIES, 2000]);
+  });
+});
+
+describe('sell and keep piles', () => {
+  const rules = { minimum: 100, sellAll: false };
+  const pick = (pile?: Pile) => ({ pile });
+  it('follows the price until the user chooses, and sell all wins over both', () => {
+    expect([100, 99, undefined].map((p) => pileOf(pick(), p, rules))).toEqual(['sell', 'keep', 'keep']);
+    expect(pileOf(pick('keep'), 500, rules)).toBe('keep');
+    expect(pileOf(pick('sell'), 5, rules)).toBe('sell');
+    expect(pileOf(pick('keep'), undefined, { ...rules, sellAll: true })).toBe('sell');
+  });
+  const prices = new Map<string, BuyPrices>([['a', { nonfoil: 300 }], ['low', { nonfoil: 5 }]]);
+  const state = { ...EMPTY, ...rules, entries: [entry(1, 'a', 2), entry(2, 'low', 3), entry(3, 'none', 1)], nextId: 4 };
+  it('decides the totals and the upload file', () => {
+    const upload = (s: typeof state) => toUploadFiles(s.entries, { ...s, prices, find }).map((f) => f.copies);
+    expect(countPiles(state.entries, state, prices)).toEqual({ sell: 2, keep: 4, value: 600 });
+    const swapped = setPile(setPile(state, 1, 'keep'), 2, 'sell');
+    expect(countPiles(swapped.entries, swapped, prices)).toEqual({ sell: 3, keep: 3, value: 15 });
+    expect(upload(swapped)).toEqual([3]);
+    // Everything is in the sell pile, but a card Card Kingdom does not buy cannot be uploaded.
+    const all = { ...swapped, sellAll: true };
+    expect(countPiles(all.entries, all, prices)).toEqual({ sell: 6, keep: 0, value: 615 });
+    expect(upload(all)).toEqual([5]);
+  });
+  it('keeps the choice through restarts, more scans, splitting and backups', () => {
+    const kept = setPile(state, 1, 'keep');
+    expect(parseLists(JSON.stringify(kept))).toEqual(kept);
+    expect(readBackup(makeBackup(kept, now)).entries).toEqual(kept.entries);
+    expect(addScan(kept, { uuid: 'a', finish: 'nonfoil', uncertain: false, artUnknown: false }).state.entries[0]).toMatchObject({ quantity: 3, pile: 'keep' });
+    expect(setVersion(kept, 1, { uuid: 'a', finish: 'foil' }, { count: 1 }).state.entries.slice(0, 2).map((e) => e.pile)).toEqual(['keep', 'keep']);
+  });
+  it('lets the price decide when combined lists disagree', () => {
+    const [a] = state.entries;
+    expect(mergeEntries([[{ ...a, pile: 'keep' }], [{ ...a, pile: 'keep' }]], 1)[0].pile).toBe('keep');
+    expect(mergeEntries([[{ ...a, pile: 'keep' }], [{ ...a, pile: 'sell' }]], 1)[0].pile).toBeUndefined();
   });
 });
 

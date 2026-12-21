@@ -9,7 +9,7 @@ import { BUCKET_COLOR, colors, thumbnail } from './theme';
 interface Props {
   entry: Entry;
   printing: Printing;
-  /** This scan could not tell the artworks apart. */
+  /** The artworks could not be told apart. */
   askArt: boolean;
   prices?: Map<string, BuyPrices>;
   minimum: number;
@@ -18,7 +18,8 @@ interface Props {
   onVersion: () => void;
 }
 
-export function JustScanned({ entry, printing, askArt, prices, minimum, onQuantity, onEditing, onVersion }: Props) {
+/** One scanned card with its price, version and quantity controls. */
+export function CardEntry({ entry, printing, askArt, prices, minimum, onQuantity, onEditing, onVersion }: Props) {
   const price = prices && priceOf(prices, entry);
   const bucket = bucketOf(price, minimum);
   const verdict = !prices

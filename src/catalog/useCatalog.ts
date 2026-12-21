@@ -2,13 +2,13 @@ import { useSQLiteContext } from 'expo-sqlite';
 import { useEffect, useState } from 'react';
 import { NameIndex } from '../recognition/nameIndex';
 import type { Printing } from '../types';
-import { ALL_ALIASES, type CardRow, PRINTINGS_BY_NAME, toPrinting } from './queries';
+import { ALL_ALIASES, type CardRow, NAME_ID_BY_UUID, PRINTINGS_BY_NAME, toPrinting } from './queries';
 
 export interface Catalog {
   index: NameIndex;
   printings(nameId: number): Printing[];
-  /** How long the name index took to build on this phone. */
-  loadMs: number;
+  /** The printing with this id, and the name it belongs to. */
+  find(uuid: string): { printing: Printing; nameId: number } | undefined;
 }
 
 /** Loads the card names into memory; undefined until that is done. */
@@ -18,7 +18,6 @@ export function useCatalog(): { catalog?: Catalog; error?: string } {
   useEffect(() => {
     let active = true;
     (async () => {
-      const start = Date.now();
       const rows = await db.getAllAsync<{ alias: string; nameId: number }>(ALL_ALIASES);
       const index = new NameIndex(rows);
       const cache = new Map<number, Printing[]>();
@@ -30,7 +29,15 @@ export function useCatalog(): { catalog?: Catalog; error?: string } {
         }
         return found;
       };
-      if (active) setState({ catalog: { index, printings, loadMs: Date.now() - start } });
+      const names = new Map<string, number>();
+      const find = (uuid: string) => {
+        const nameId = names.get(uuid) ?? db.getFirstSync<{ nameId: number }>(NAME_ID_BY_UUID, uuid)?.nameId;
+        if (nameId === undefined) return undefined;
+        names.set(uuid, nameId);
+        const printing = printings(nameId).find((p) => p.uuid === uuid);
+        return printing && { printing, nameId };
+      };
+      if (active) setState({ catalog: { index, printings, find } });
     })().catch((e) => active && setState({ error: String(e) }));
     return () => {
       active = false;

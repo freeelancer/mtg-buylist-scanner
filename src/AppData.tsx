@@ -1,13 +1,13 @@
 import { createContext, type ReactNode, use } from 'react';
 import { type PricesState, usePrices } from './buylist/usePrices';
 import { type Catalog, useCatalog } from './catalog/useCatalog';
-import { type ListsStore, useLists } from './lists/useLists';
+import { type Lists, useLists } from './lists/useLists';
 
 interface AppData {
   catalog?: Catalog;
   catalogError?: string;
   prices: PricesState;
-  lists: ListsStore;
+  lists: Lists;
 }
 
 const Context = createContext<AppData | undefined>(undefined);

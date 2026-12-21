@@ -1,12 +1,13 @@
 import * as Haptics from 'expo-haptics';
-import { useCallback, useMemo, useRef, useState } from 'react';
+import { router, useIsFocused } from 'expo-router';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { KeyboardAvoidingView, Linking, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Camera, useCameraDevice, useCameraPermission } from 'react-native-vision-camera';
 import { useAppData } from '../AppData';
 import { Button } from '../components/Button';
+import { CardEntry } from '../components/CardEntry';
 import { DraftInput } from '../components/DraftInput';
-import { JustScanned } from '../components/JustScanned';
 import { BUCKET_COLOR, colors } from '../components/theme';
 import { VersionPicker } from '../components/VersionPicker';
 import { addScan, formatPrice, parseMinimum, setQuantity, setVersion, summarize } from '../lists/model';
@@ -19,9 +20,8 @@ import type { Finish } from '../types';
 /** The scan shown in the panel. */
 interface Scan {
   entryId: number;
-  nameId: number;
-  /** What the scanner saw, before any correction. */
-  detected: { uuid: string; finish: Finish };
+  /** What the scanner saw, before any correction. Unknown for a card from an earlier session. */
+  detected?: { uuid: string; finish: Finish };
   askArt: boolean;
 }
 
@@ -44,7 +44,8 @@ export default function ScanScreen() {
 function Scanner() {
   const device = useCameraDevice('back');
   const { catalog, catalogError, prices, lists } = useAppData();
-  const { state, ready, current, change } = lists;
+  const { state, ready, get, change } = lists;
+  const focused = useIsFocused();
   const [scan, setScan] = useState<Scan>();
   const [picking, setPicking] = useState<Scan>();
   const [torch, setTorch] = useState(false);
@@ -53,6 +54,11 @@ function Scanner() {
   /** While choosing a version or typing, cards in view are not counted. */
   const typing = useRef(false);
   const paused = useRef(false);
+  /** Set while another screen is open, so a card still in view is not counted again. */
+  const away = useRef(false);
+  useEffect(() => {
+    if (!focused) away.current = true;
+  }, [focused]);
 
   const onSample = useCallback(
     ({ lines }: TextSample) => {
@@ -62,24 +68,28 @@ function Scanner() {
         guard.touch(now);
         return;
       }
+      if (away.current) {
+        away.current = false;
+        guard.touch(now);
+      }
       setCameraError(undefined);
       const title = findTitle(lines, catalog.index);
       if (!title) {
         guard.sample(undefined, false, now);
         return;
       }
-      const lists = current();
-      const wanted: Finish = lists.foilDefault ? 'foil' : 'nonfoil';
+      const cards = get().state;
+      const wanted: Finish = cards.foilDefault ? 'foil' : 'nonfoil';
       const { best, exact, artKnown } = rankPrintings(catalog.printings(title.nameId), parseFooter(footerLines(lines, title.line)), wanted);
       if (!guard.sample(best && title.nameId, exact, now) || !best) return;
       const detected = { uuid: best.uuid, finish: resolveFinish(best, wanted) };
-      const added = addScan(lists, { ...detected, uncertain: !exact, artUnknown: !artKnown });
+      const added = addScan(cards, { ...detected, uncertain: !exact, artUnknown: !artKnown });
       change(added.state);
-      setScan({ entryId: added.entryId, nameId: title.nameId, detected, askArt: !artKnown });
+      setScan({ entryId: added.entryId, detected, askArt: !artKnown });
       const { Success, Warning } = Haptics.NotificationFeedbackType;
       Haptics.notificationAsync(exact ? Success : Warning).catch(() => {});
     },
-    [catalog, ready, current, change, guard],
+    [catalog, ready, get, change, guard],
   );
   const output = useTextLines(onSample, setCameraError);
   const outputs = useMemo(() => [output], [output]);
@@ -88,9 +98,13 @@ function Scanner() {
     typing.current = editing;
   }, []);
 
-  const entry = scan && state.entries.find((e) => e.id === scan.entryId);
-  const printing = entry && catalog?.printings(scan.nameId).find((p) => p.uuid === entry.uuid);
+  // Without a scan yet, show the newest saved card.
+  const shown: Scan | undefined = scan ?? (state.entries[0] && { entryId: state.entries[0].id, askArt: false });
+  const entry = shown && state.entries.find((e) => e.id === shown.entryId);
+  const printing = entry && catalog?.find(entry.uuid)?.printing;
   const pickingEntry = picking && state.entries.find((e) => e.id === picking.entryId);
+  const pickingName = pickingEntry && catalog?.find(pickingEntry.uuid)?.nameId;
+  const total = state.entries.reduce((sum, e) => sum + e.quantity, 0);
   const priceMap = prices.data?.prices;
   const summary = useMemo(() => priceMap && summarize(state, priceMap), [state, priceMap]);
 
@@ -100,7 +114,7 @@ function Scanner() {
   };
   const pickVersion = (version: { uuid: string; finish: Finish }) => {
     if (!picking) return;
-    const result = setVersion(current(), picking.entryId, version, picking.detected);
+    const result = setVersion(get().state, picking.entryId, version, picking.detected);
     change(result.state);
     setScan({ ...picking, entryId: result.entryId, askArt: false });
     setPicker(undefined);
@@ -133,7 +147,7 @@ function Scanner() {
             <Camera
               style={StyleSheet.absoluteFill}
               device={device}
-              isActive
+              isActive={focused}
               outputs={outputs}
               torchMode={torch ? 'on' : 'off'}
               enableNativeTapToFocusGesture
@@ -154,16 +168,16 @@ function Scanner() {
 
         <View style={styles.panel}>
           {problem && <Text style={styles.error}>{problem}</Text>}
-          {entry && printing ? (
-            <JustScanned
+          {shown && entry && printing ? (
+            <CardEntry
               entry={entry}
               printing={printing}
-              askArt={scan.askArt || entry.artUnknown}
+              askArt={shown.askArt || entry.artUnknown}
               prices={priceMap}
               minimum={state.minimum}
-              onQuantity={(quantity) => change(setQuantity(current(), entry.id, quantity))}
+              onQuantity={(quantity) => change(setQuantity(get().state, entry.id, quantity))}
               onEditing={onEditing}
-              onVersion={() => setPicker(scan)}
+              onVersion={() => setPicker(shown)}
             />
           ) : (
             <Text style={styles.hint}>{catalog && ready ? 'Hold a card steady in front of the camera.' : 'Loading cards...'}</Text>
@@ -179,14 +193,15 @@ function Scanner() {
                     : 'Checking prices...'}
             </Text>
             {prices.error && <Button label="Retry" onPress={prices.refresh} />}
+            <Button label={`Lists (${total})`} disabled={!ready} onPress={() => router.push('/lists')} />
             <Button label="Undo" disabled={!lists.canUndo} onPress={lists.undo} />
           </View>
         </View>
       </KeyboardAvoidingView>
 
-      {picking && pickingEntry && catalog && (
+      {picking && pickingEntry && catalog && pickingName !== undefined && (
         <VersionPicker
-          printings={catalog.printings(picking.nameId)}
+          printings={catalog.printings(pickingName)}
           selected={pickingEntry}
           askArt={picking.askArt || pickingEntry.artUnknown}
           prices={priceMap}

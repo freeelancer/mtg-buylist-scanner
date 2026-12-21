@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { findTitle, footerLines, type TextLine } from '../src/recognition/evidence';
 import { editDistance } from '../src/recognition/nameIndex';
-import { distinctArts, parseFooter, rankPrintings, resolveFinish, versionsWithArt } from '../src/recognition/rankPrintings';
+import { currentFirst, distinctArts, parseFooter, rankPrintings, resolveFinish, versionsWithArt } from '../src/recognition/rankPrintings';
 import type { Finish } from '../src/types';
 import { hasCatalog, openCatalog } from './catalogHelper';
 
@@ -45,6 +45,19 @@ describe.skipIf(!hasCatalog)('against the real catalogue', () => {
     expect(keys).toEqual(expect.arrayContaining(['NEO 141 nonfoil', 'NEO 141 foil', 'NEO 465 nonfoil']));
     expect(keys.some((k) => k.startsWith('NEO 357'))).toBe(false); // showcase, by another artist
     expect(distinctArts(r.all).length).toBeGreaterThan(1);
+  });
+  it('lists the current version first and keeps the rest in order', () => {
+    const r = scan(lines([60, 'Fable of the Mirror-Breaker'], [930, 'R 0141'], [950, 'NEO • EN']));
+    if (!r?.best) throw new Error('not found');
+    const all = versionsWithArt(r.all, r.best.artId);
+    const last = all[all.length - 1];
+    const sorted = currentFirst(all, { uuid: last.printing.uuid, finish: last.finish });
+    expect(sorted[0]).toBe(last);
+    // In the other finish, the same printing still leads.
+    const other = sorted.filter((v) => v.finish !== last.finish);
+    if (last.printing.finishes.length > 1) expect(other[0].printing.uuid).toBe(last.printing.uuid);
+    const rest = (vs: typeof all) => vs.filter((v) => v.printing.uuid !== last.printing.uuid);
+    expect(rest(sorted)).toEqual(rest(all));
   });
   it('flags an old card without set information instead of claiming certainty', () => {
     const r = scan(lines([60, 'Festering Goblin'], [500, 'Creature — Goblin'], [940, 'Illus. Thomas M. Baxa'], [955, '© 1993-2002 Wizards of the Coast']));

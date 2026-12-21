@@ -91,6 +91,12 @@ export function versionsWithArt(printings: Printing[], artId: number): Version[]
   return printings.filter((p) => p.artId === artId).flatMap((printing) => printing.finishes.map((finish) => ({ printing, finish })));
 }
 
+/** Moves the current printing to the top, its current finish first; the rest keep their order. */
+export function currentFirst(versions: Version[], current: { uuid: string; finish: Finish }): Version[] {
+  const rank = (v: Version) => (v.printing.uuid !== current.uuid ? 2 : v.finish === current.finish ? 0 : 1);
+  return [...versions].sort((a, b) => rank(a) - rank(b));
+}
+
 /** One representative printing per artwork, newest first. */
 export function distinctArts(printings: Printing[]): Printing[] {
   const seen = new Map<number, Printing>();

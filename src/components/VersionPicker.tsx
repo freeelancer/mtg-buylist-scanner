@@ -4,7 +4,7 @@ import { FlatList, Modal, Pressable, StyleSheet, Text, View } from 'react-native
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { cardImage } from '../catalog/cardImage';
 import { formatPrice, priceOf } from '../lists/model';
-import { type Version, versionsWithArt } from '../recognition/rankPrintings';
+import { currentFirst, type Version, versionsWithArt } from '../recognition/rankPrintings';
 import type { BuyPrices, Finish, Printing } from '../types';
 import { Button } from './Button';
 import { CardZoom } from './CardZoom';
@@ -26,12 +26,13 @@ export function VersionPicker({ printings, selected, prices, onPick, onClose }: 
   const [zoomed, setZoomed] = useState<Version>();
   const { regular, shiny } = useMemo(() => {
     const artId = printings.find((p) => p.uuid === selected.uuid)?.artId;
-    const all =
+    const unordered =
       everyArt || artId === undefined
         ? printings.flatMap((printing) => printing.finishes.map((finish) => ({ printing, finish })))
         : versionsWithArt(printings, artId);
+    const all = currentFirst(unordered, { uuid: selected.uuid, finish: selected.finish });
     return { regular: all.filter((v) => v.finish === 'nonfoil'), shiny: all.filter((v) => v.finish !== 'nonfoil') };
-  }, [printings, selected.uuid, everyArt]);
+  }, [printings, selected.uuid, selected.finish, everyArt]);
   const versions = foil ? shiny : regular;
   const pick = ({ printing, finish }: Version) => onPick({ uuid: printing.uuid, finish }, count);
 

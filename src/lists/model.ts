@@ -15,8 +15,8 @@ export interface Entry {
 export interface ListsState {
   entries: Entry[]; // most recently scanned first
   nextId: number;
-  /** Remembers version fixes: what the scanner detected -> what the user chose. */
-  corrections: Record<string, { uuid: string; finish: Finish }>;
+  /** Remembers version fixes: printing the scanner detected -> printing the user chose. The finish is never remembered. */
+  corrections: Record<string, string>;
   /** Minimum buy price in cents; 0 means no minimum. */
   minimum: number;
   foilDefault: boolean;
@@ -42,24 +42,25 @@ export interface Detection {
   artUnknown: boolean;
 }
 
-/** Foil is part of the key, so a fix made with the toggle off is not applied with it on. */
-const correctionKey = (d: { uuid: string; finish: Finish }, foil: boolean) => `${d.uuid}|${d.finish}|${foil ? 'foil' : 'regular'}`;
-
 export interface AddResult {
   state: ListsState;
   entryId: number;
 }
 
-export function addScan(state: ListsState, detection: Detection): AddResult {
-  const fixed = state.corrections[correctionKey(detection, state.foilDefault)];
-  const target = fixed ? { ...fixed, uncertain: false, artUnknown: false } : detection;
-  const existing = state.entries.find((e) => e.uuid === target.uuid && e.finish === target.finish);
+/**
+ * Adds one scanned copy. When the exact printing is unclear, a copy in the same finish is
+ * assumed to be the same card as an entry it `couldBe`, so only the quantity goes up.
+ */
+export function addScan(state: ListsState, detection: Detection, couldBe: ReadonlySet<string> = new Set()): AddResult {
+  const sameFinish = state.entries.filter((e) => e.finish === detection.finish);
+  const existing =
+    sameFinish.find((e) => e.uuid === detection.uuid) ?? (detection.uncertain ? sameFinish.find((e) => couldBe.has(e.uuid)) : undefined);
   if (existing) {
     const updated = { ...existing, quantity: Math.min(existing.quantity + 1, MAX_QUANTITY) };
-    if (!target.uncertain) Object.assign(updated, { uncertain: false, artUnknown: false });
+    if (!detection.uncertain) Object.assign(updated, { uncertain: false, artUnknown: false });
     return { state: { ...state, entries: [updated, ...state.entries.filter((e) => e !== existing)] }, entryId: existing.id };
   }
-  const { uuid, finish, uncertain, artUnknown } = target;
+  const { uuid, finish, uncertain, artUnknown } = detection;
   const entry: Entry = { id: state.nextId, uuid, finish, uncertain, artUnknown, quantity: 1 };
   return { state: { ...state, nextId: state.nextId + 1, entries: [entry, ...state.entries] }, entryId: entry.id };
 }
@@ -74,18 +75,41 @@ export function setQuantity(state: ListsState, id: number, quantity: number): Li
   };
 }
 
-/** Changes the version. Merges into an existing line for that version if there is one. */
+/**
+ * Changes the version of `count` copies (all by default), merging with an entry that already
+ * has that version. Changing every copy also fixes later scans when `detectedUuid` is given.
+ */
 export function setVersion(
   state: ListsState,
   id: number,
   version: { uuid: string; finish: Finish },
-  detected?: { uuid: string; finish: Finish },
+  { count, detectedUuid }: { count?: number; detectedUuid?: string } = {},
 ): AddResult {
   const entry = state.entries.find((e) => e.id === id);
-  if (!entry) return { state, entryId: id };
-  const corrections = detected ? { ...state.corrections, [correctionKey(detected, state.foilDefault)]: version } : state.corrections;
+  if (!entry || (count !== undefined && count < 1)) return { state, entryId: id };
+  const moving = Math.min(count ?? entry.quantity, entry.quantity);
   const settled = { uuid: version.uuid, finish: version.finish, uncertain: false, artUnknown: false };
+  const isSame = entry.uuid === version.uuid && entry.finish === version.finish;
   const other = state.entries.find((e) => e.id !== id && e.uuid === version.uuid && e.finish === version.finish);
+
+  if (moving < entry.quantity && !isSame) {
+    const rest = { ...entry, quantity: entry.quantity - moving };
+    if (other) {
+      const grown = { ...other, ...settled, quantity: Math.min(other.quantity + moving, MAX_QUANTITY) };
+      return { state: { ...state, entries: state.entries.map((e) => (e === entry ? rest : e === other ? grown : e)) }, entryId: other.id };
+    }
+    const split: Entry = { ...settled, id: state.nextId, quantity: moving };
+    return {
+      state: { ...state, nextId: state.nextId + 1, entries: state.entries.flatMap((e) => (e === entry ? [rest, split] : [e])) },
+      entryId: split.id,
+    };
+  }
+
+  const corrections = { ...state.corrections };
+  if (detectedUuid) {
+    if (version.uuid === detectedUuid) delete corrections[detectedUuid];
+    else corrections[detectedUuid] = version.uuid;
+  }
   if (!other) {
     return { state: { ...state, corrections, entries: state.entries.map((e) => (e.id === id ? { ...e, ...settled } : e)) }, entryId: id };
   }
@@ -131,5 +155,12 @@ export function restoreCards(state: ListsState, previous: ListsState): ListsStat
 export function parseLists(text: string): ListsState {
   const saved = JSON.parse(text) as Partial<ListsState> | null;
   if (!saved || !Array.isArray(saved.entries) || !Number.isInteger(saved.nextId)) throw new Error('Saved cards are unreadable.');
-  return { ...EMPTY, ...saved };
+  const corrections: Record<string, string> = {};
+  for (const [key, value] of Object.entries(saved.corrections ?? {}) as [string, string | { uuid: string }][]) {
+    // Up to version 1.2 the finish was remembered too: "uuid|finish|switch" -> { uuid, finish }.
+    const from = key.split('|')[0];
+    const to = typeof value === 'string' ? value : value.uuid;
+    if (from !== to) corrections[from] = to;
+  }
+  return { ...EMPTY, ...saved, corrections };
 }

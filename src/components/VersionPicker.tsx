@@ -12,15 +12,16 @@ import { colors } from './theme';
 
 interface Props {
   printings: Printing[];
-  selected: { uuid: string; finish: Finish };
+  selected: { uuid: string; finish: Finish; quantity: number };
   prices?: Map<string, BuyPrices>;
-  onPick: (version: { uuid: string; finish: Finish }) => void;
+  onPick: (version: { uuid: string; finish: Finish }, count: number) => void;
   onClose: () => void;
 }
 
 /** Every version with the scanned card's artwork, as pictures; foil and non-foil apart. */
 export function VersionPicker({ printings, selected, prices, onPick, onClose }: Props) {
   const [foil, setFoil] = useState(selected.finish !== 'nonfoil');
+  const [count, setCount] = useState(selected.quantity);
   const [everyArt, setEveryArt] = useState(false);
   const [zoomed, setZoomed] = useState<Version>();
   const { regular, shiny } = useMemo(() => {
@@ -32,7 +33,7 @@ export function VersionPicker({ printings, selected, prices, onPick, onClose }: 
     return { regular: all.filter((v) => v.finish === 'nonfoil'), shiny: all.filter((v) => v.finish !== 'nonfoil') };
   }, [printings, selected.uuid, everyArt]);
   const versions = foil ? shiny : regular;
-  const pick = ({ printing, finish }: Version) => onPick({ uuid: printing.uuid, finish });
+  const pick = ({ printing, finish }: Version) => onPick({ uuid: printing.uuid, finish }, count);
 
   return (
     <Modal animationType="slide" onRequestClose={() => (zoomed ? setZoomed(undefined) : onClose())}>
@@ -51,6 +52,16 @@ export function VersionPicker({ printings, selected, prices, onPick, onClose }: 
               <Button label={`Non-foil (${regular.length})`} selected={!foil} onPress={() => setFoil(false)} />
               <Button label={`Foil (${shiny.length})`} selected={foil} onPress={() => setFoil(true)} />
             </View>
+            {selected.quantity > 1 && (
+              <View style={styles.copies}>
+                <Text style={styles.copiesText}>
+                  Change {count} of {selected.quantity} copies
+                </Text>
+                <Button label="-" accessibilityLabel="Change one copy fewer" disabled={count <= 1} onPress={() => setCount((c) => c - 1)} />
+                <Button label="+" accessibilityLabel="Change one copy more" disabled={count >= selected.quantity} onPress={() => setCount((c) => c + 1)} />
+                <Button label="All" selected={count === selected.quantity} onPress={() => setCount(selected.quantity)} />
+              </View>
+            )}
             <FlatList
               key={foil ? 'foil' : 'nonfoil'}
               data={versions}
@@ -101,6 +112,8 @@ const styles = StyleSheet.create({
   hidden: { display: 'none' },
   header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingVertical: 8 },
   toggle: { flexDirection: 'row', gap: 8, paddingBottom: 8 },
+  copies: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingBottom: 8 },
+  copiesText: { flex: 1, color: colors.text, fontSize: 15 },
   title: { color: colors.text, fontSize: 20, fontWeight: '700' },
   name: { color: colors.text, fontSize: 16, fontWeight: '600' },
   text: { color: colors.text, fontSize: 14 },

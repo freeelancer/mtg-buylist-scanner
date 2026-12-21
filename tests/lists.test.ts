@@ -43,27 +43,56 @@ describe('quantity', () => {
   });
 });
 
-describe('version fixes', () => {
-  it('re-scans go to the corrected version', () => {
-    const first = addScan(EMPTY, A);
-    let s = setVersion(first.state, first.entryId, { uuid: 'a2', finish: 'foil' }, A).state;
-    s = addScan(s, B).state;
-    s = addScan(s, A).state;
-    expect(s.entries.map((e) => [e.uuid, e.finish, e.quantity])).toEqual([['a2', 'foil', 2], ['b', 'nonfoil', 1]]);
+describe('unclear printings', () => {
+  const guess = { ...A, uuid: 'guess', uncertain: true };
+  const couldBe = new Set(['a', 'b', 'guess']);
+  it('assumes the same card when the finish is the same', () => {
+    const s = addScan(addScan(EMPTY, A).state, guess, couldBe).state;
+    expect(s.entries.map((e) => [e.uuid, e.quantity])).toEqual([['a', 2]]);
   });
-  it('does not apply the fix after the foil toggle changes', () => {
-    const first = addScan(EMPTY, A);
-    const s = setVersion(first.state, first.entryId, { uuid: 'a2', finish: 'nonfoil' }, A).state;
-    expect(addScan({ ...s, foilDefault: true }, A).state.entries[0].uuid).toBe('a');
+  it('keeps foil and non-foil copies apart', () => {
+    const s = addScan(addScan(EMPTY, A).state, { ...guess, finish: 'foil' }, couldBe).state;
+    expect(s.entries.map((e) => [e.uuid, e.finish, e.quantity])).toEqual([['guess', 'foil', 1], ['a', 'nonfoil', 1]]);
+  });
+  it('keeps a clearly read other printing, or another card, apart', () => {
+    expect(addScan(addScan(EMPTY, A).state, B, couldBe).state.entries).toHaveLength(2);
+    expect(addScan(addScan(EMPTY, { ...A, uuid: 'z' }).state, guess, couldBe).state.entries).toHaveLength(2);
+  });
+});
+
+describe('version changes', () => {
+  const three = setQuantity(addScan(EMPTY, A).state, 1, 3);
+  const show = (s: typeof EMPTY) => s.entries.map((e) => [e.uuid, e.finish, e.quantity]);
+  it('remembers the printing but not the finish', () => {
+    const { state } = setVersion(three, 1, { uuid: 'a2', finish: 'foil' }, { detectedUuid: 'a' });
+    expect(show(state)).toEqual([['a2', 'foil', 3]]);
+    expect(state.corrections).toEqual({ a: 'a2' });
+    expect(setVersion(three, 1, { uuid: 'a', finish: 'foil' }, { detectedUuid: 'a' }).state.corrections).toEqual({});
+  });
+  it('moves only some copies to a new entry', () => {
+    const r = setVersion(three, 1, { uuid: 'a', finish: 'foil' }, { count: 1, detectedUuid: 'a' });
+    expect(show(r.state)).toEqual([['a', 'nonfoil', 2], ['a', 'foil', 1]]);
+    expect(r.state.entries[1].id).toBe(r.entryId);
+    expect(r.state.corrections).toEqual({});
+    // One more moves to the entry that now exists, and the rest merges into it.
+    const again = setVersion(r.state, 1, { uuid: 'a', finish: 'foil' }, { count: 1 }).state;
+    expect(show(again)).toEqual([['a', 'nonfoil', 1], ['a', 'foil', 2]]);
+    expect(show(setVersion(again, 1, { uuid: 'a', finish: 'foil' }).state)).toEqual([['a', 'foil', 3]]);
   });
   it('merges quantities when the version already exists', () => {
-    let s = addScan(EMPTY, A).state;
-    s = addScan(s, A).state;
-    const second = addScan(s, { ...B, uncertain: true });
-    const merged = setVersion(second.state, second.entryId, A, B);
+    const second = addScan(three, { ...B, uncertain: true });
+    const merged = setVersion(second.state, second.entryId, A);
     expect(merged.state.entries).toHaveLength(1);
-    expect(merged.state.entries[0]).toMatchObject({ uuid: 'a', quantity: 3, uncertain: false });
+    expect(merged.state.entries[0]).toMatchObject({ uuid: 'a', quantity: 4, uncertain: false });
     expect(merged.state.entries[0].id).toBe(merged.entryId);
+  });
+  it('confirming the same version clears the warning without splitting', () => {
+    const s = setQuantity(addScan(EMPTY, { ...A, uncertain: true }).state, 1, 3);
+    expect(setVersion(s, 1, A, { count: 1 }).state.entries).toMatchObject([{ quantity: 3, uncertain: false }]);
+  });
+  it('reads fixes saved by older versions', () => {
+    const old = { ...three, corrections: { 'a|nonfoil|regular': { uuid: 'a2', finish: 'foil' }, 'b|nonfoil|regular': { uuid: 'b', finish: 'foil' } } };
+    expect(parseLists(JSON.stringify(old)).corrections).toEqual({ a: 'a2' });
   });
 });
 

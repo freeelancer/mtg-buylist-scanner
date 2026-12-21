@@ -21,8 +21,8 @@ import type { Finish } from '../types';
 /** The scan shown in the panel. */
 interface Scan {
   entryId: number;
-  /** What the scanner saw, before any correction. Unknown for a card from an earlier session. */
-  detected?: { uuid: string; finish: Finish };
+  /** The printing the scanner saw, before any correction. Unknown for a card from an earlier session. */
+  detectedUuid?: string;
 }
 
 export default function ScanScreen() {
@@ -88,10 +88,16 @@ function Scanner() {
 
       const add = ({ best, exact }: Ranking, artKnown: boolean) => {
         if (!best) return;
-        const detected = { uuid: best.uuid, finish: resolveFinish(best, wanted) };
-        const added = addScan(get().state, { ...detected, uncertain: !exact, artUnknown: !artKnown });
+        const state = get().state;
+        const corrected = catalog.find(state.corrections[best.uuid] ?? '')?.printing;
+        const printing = corrected ?? best;
+        const uncertain = !exact && !corrected;
+        // An unclear copy is assumed to match a card already scanned in the same finish.
+        const couldBe = new Set(printings.filter((p) => !artKnown || p.artId === printing.artId).map((p) => p.uuid));
+        const finish = resolveFinish(printing, wanted);
+        const added = addScan(state, { uuid: printing.uuid, finish, uncertain, artUnknown: uncertain && !artKnown }, couldBe);
         change(added.state);
-        setScan({ entryId: added.entryId, detected });
+        setScan({ entryId: added.entryId, detectedUuid: best.uuid });
         const { Success, Warning } = Haptics.NotificationFeedbackType;
         Haptics.notificationAsync(exact ? Success : Warning).catch(() => {});
       };
@@ -132,9 +138,9 @@ function Scanner() {
     paused.current = target !== undefined;
     setPicking(target);
   };
-  const pickVersion = (version: { uuid: string; finish: Finish }) => {
+  const pickVersion = (version: { uuid: string; finish: Finish }, count: number) => {
     if (!picking) return;
-    const result = setVersion(get().state, picking.entryId, version, picking.detected);
+    const result = setVersion(get().state, picking.entryId, version, { count, detectedUuid: picking.detectedUuid });
     change(result.state);
     setScan({ ...picking, entryId: result.entryId });
     setPicker(undefined);

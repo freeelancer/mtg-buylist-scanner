@@ -90,8 +90,8 @@ export default function ListsScreen() {
           printings={catalog.printings(pickingName)}
           selected={picking}
           prices={priceMap}
-          onPick={(version) => {
-            lists.change(setVersion(lists.get().state, picking.id, version).state);
+          onPick={(version, count) => {
+            lists.change(setVersion(lists.get().state, picking.id, version, { count }).state);
             setPickingId(undefined);
           }}
           onClose={() => setPickingId(undefined)}

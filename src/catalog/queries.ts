@@ -1,10 +1,10 @@
 import { FINISH_BIT, FINISHES, type Printing } from '../types';
 
-const SELECT = `SELECT c.uuid, n.name, s.code AS setCode, s.name AS setName, s.year, c.number, c.artist,
+const SELECT = `SELECT c.uuid, n.name, s.code AS setCode, s.name AS setName, s.year, s.released, c.number, c.artist,
   c.art_id AS artId, c.scryfall_id AS scryfallId, c.finishes, c.label, c.on_ck AS onCk
   FROM cards c JOIN names n ON n.id = c.name_id JOIN sets s ON s.id = c.set_id`;
 
-export const PRINTINGS_BY_NAME = `${SELECT} WHERE c.name_id = ? ORDER BY s.year DESC, s.code, c.number`;
+export const PRINTINGS_BY_NAME = `${SELECT} WHERE c.name_id = ? ORDER BY s.released DESC, s.code, c.number`;
 export const PRINTING_BY_UUID = `${SELECT} WHERE c.uuid = ?`;
 export const ALL_ALIASES = 'SELECT alias, name_id AS nameId FROM aliases';
 export const NAME_ID_BY_UUID = 'SELECT name_id AS nameId FROM cards WHERE uuid = ?';

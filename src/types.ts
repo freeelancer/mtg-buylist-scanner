@@ -10,6 +10,8 @@ export interface Printing {
   setCode: string;
   setName: string;
   year: number;
+  /** Release date of the set, e.g. "2022-02-18". */
+  released: string;
   number: string;
   artist: string;
   /** Printings sharing this number share the same artwork. */

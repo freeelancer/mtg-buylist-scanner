@@ -67,7 +67,7 @@ export class ListsStore {
   };
 
   /** Changes the minimum or foil setting. */
-  readonly configure = (settings: Partial<Pick<ListsState, 'minimum' | 'foilDefault' | 'sort'>>) => {
+  readonly configure = (settings: Partial<Pick<ListsState, 'minimum' | 'foilDefault'>>) => {
     if (this.snapshot.ready) this.apply({ ...this.snapshot.state, ...settings });
   };
 

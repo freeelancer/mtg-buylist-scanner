@@ -6,11 +6,11 @@ import { sortEntries } from '../src/lists/sort';
 import type { BuyPrices, Finish, Printing } from '../src/types';
 
 const now = new Date(2026, 11, 21, 9, 5);
-const printing = (uuid: string, name: string, setName: string, number: string): Printing => ({
-  uuid, name, setName, number, setCode: setName.slice(0, 3).toUpperCase(), year: 2020, artist: '', artId: 1, scryfallId: '', finishes: ['nonfoil', 'foil'], label: '', onCardKingdom: true,
+const printing = (uuid: string, name: string, setName: string, number: string, released: string): Printing => ({
+  uuid, name, setName, number, released, setCode: setName.slice(0, 3).toUpperCase(), year: 2020, artist: '', artId: 1, scryfallId: '', finishes: ['nonfoil', 'foil'], label: '', onCardKingdom: true,
 });
 const cards = new Map(
-  [printing('a', 'Bolt', 'Beta', '10'), printing('b', 'Arcane, "Odd"', 'Beta', '9'), printing('c', 'Zap', 'Alpha', 'A2')].map((p) => [p.uuid, p]),
+  [printing('a', 'Bolt', 'Beta', '10', '2020-02-01'), printing('b', 'Arcane, "Odd"', 'Beta', '9', '2020-02-01'), printing('c', 'Zap', 'Alpha', 'A2', '2020-01-01')].map((p) => [p.uuid, p]),
 );
 const find = (uuid: string) => cards.get(uuid);
 const prices = new Map<string, BuyPrices>([['a', { nonfoil: 50, foil: 900 }], ['b', { nonfoil: 200 }]]);
@@ -25,12 +25,12 @@ const show = (entries: Entry[]) => entries.map((e) => `${e.uuid} ${e.finish} ${e
 
 describe('sorting', () => {
   const { entries } = scan(['a', 'nonfoil', 1], ['b', 'nonfoil', 1], ['c', 'nonfoil', 1], ['a', 'foil', 1]);
-  const order = (o: ListsState['sort']) => sortEntries(entries, o, find, prices).map((e) => e.uuid + e.finish[0]);
-  it('sorts by name, price, set and recency', () => {
-    expect(order('name')).toEqual(['bn', 'an', 'af', 'cn']);
-    expect(order('price')).toEqual(['af', 'bn', 'an', 'cn']);
-    expect(order('set')).toEqual(['cn', 'bn', 'an', 'af']); // number 9 before 10
-    expect(order('recent')).toEqual(['af', 'cn', 'bn', 'an']);
+  it('puts the newest set first, then orders by card number', () => {
+    // Both sets are from 2020; 9 comes before 10, and non-foil before foil.
+    expect(show(sortEntries(entries, find))).toEqual(['b nonfoil 1', 'a nonfoil 1', 'a foil 1', 'c nonfoil 1']);
+  });
+  it('puts unknown cards last', () => {
+    expect(show(sortEntries(scan(['a', 'nonfoil', 1], ['?', 'nonfoil', 1]).entries, find))).toEqual(['a nonfoil 1', '? nonfoil 1']);
   });
 });
 
@@ -48,12 +48,12 @@ describe('saved lists', () => {
     let s = saveList(first, 'One', first.entries, true, now);
     const more = scan(['a', 'nonfoil', 3], ['a', 'foil', 1]);
     s = saveList({ ...s, entries: more.entries }, 'Two', more.entries, true, now);
-    const both = combineLists(s, new Set(s.saved.map((l) => l.id)), 'All', now);
+    const both = combineLists(s, new Set(s.saved.map((l) => l.id)), 'All', find, now);
     expect(both.saved.map((l) => l.name)).toEqual(['All', 'Two', 'One']);
     expect(show(both.saved[0].entries).sort()).toEqual(['a foil 1', 'a nonfoil 5', 'b nonfoil 1']);
     expect(show(s.saved[1].entries)).toEqual(show(first.entries)); // originals untouched
     expect(new Set(both.saved.map((l) => l.id)).size).toBe(3);
-    expect(combineLists(s, new Set([s.saved[0].id]), 'x', now)).toBe(s);
+    expect(combineLists(s, new Set([s.saved[0].id]), 'x', find, now)).toBe(s);
   });
   it('keeps a check-version warning when combining', () => {
     const [e] = first.entries;
@@ -77,14 +77,14 @@ describe('saved lists', () => {
     expect(parseLists(JSON.stringify(s))).toEqual(s);
   });
   it('loads cards saved by versions without saved lists', () => {
-    const { saved: _, sort: __, ...old } = first;
-    expect(parseLists(JSON.stringify(old))).toEqual(first);
+    const { saved: _, ...old } = first;
+    expect(parseLists(JSON.stringify({ ...old, sort: 'price' }))).toEqual(first);
   });
 });
 
 describe('export', () => {
   const { entries } = scan(['c', 'nonfoil', 4], ['a', 'nonfoil', 2], ['b', 'nonfoil', 1]);
-  const options = { sort: 'name', minimum: 100, prices, find } as const;
+  const options = { minimum: 100, prices, find } as const;
   it('writes every list, escaping commas and quotes', () => {
     const { csv, copies } = toCsv(entries, { ...options, scope: 'all' });
     expect(csv.split('\r\n')).toEqual([

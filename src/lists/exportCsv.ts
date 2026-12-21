@@ -1,5 +1,5 @@
 import type { BuyPrices } from '../types';
-import { type Bucket, bucketOf, type Entry, priceOf, type SortOrder } from './model';
+import { type Bucket, bucketOf, type Entry, priceOf } from './model';
 import { type FindPrinting, sortEntries } from './sort';
 
 /** Which of the three lists go into the file. */
@@ -20,19 +20,18 @@ const dollars = (cents: number) => (cents / 100).toFixed(2);
 
 export interface ExportOptions {
   scope: ExportScope;
-  sort: SortOrder;
   minimum: number;
   prices: Map<string, BuyPrices>;
   find: FindPrinting;
 }
 
 /** Spreadsheet text with one line per entry: each list in turn, sorted within itself. */
-export function toCsv(entries: Entry[], { scope, sort, minimum, prices, find }: ExportOptions): { csv: string; copies: number } {
+export function toCsv(entries: Entry[], { scope, minimum, prices, find }: ExportOptions): { csv: string; copies: number } {
   const rows: (string | number)[][] = [
     ['List', 'Quantity', 'Name', 'Set', 'Set code', 'Number', 'Finish', 'Buy price', 'Total', 'Note'],
   ];
   let copies = 0;
-  const sorted = sortEntries(entries, sort, find, prices);
+  const sorted = sortEntries(entries, find);
   for (const bucket of LISTS[scope]) {
     for (const entry of sorted) {
       const price = priceOf(prices, entry);

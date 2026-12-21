@@ -21,9 +21,6 @@ export interface SavedList {
   entries: Entry[];
 }
 
-export const SORT_ORDERS = ['recent', 'name', 'price', 'set'] as const;
-export type SortOrder = (typeof SORT_ORDERS)[number];
-
 export interface ListsState {
   entries: Entry[]; // most recently scanned first
   nextId: number;
@@ -32,11 +29,10 @@ export interface ListsState {
   /** Minimum buy price in cents; 0 means no minimum. */
   minimum: number;
   foilDefault: boolean;
-  sort: SortOrder;
   saved: SavedList[]; // newest first
 }
 
-export const EMPTY: ListsState = { entries: [], nextId: 1, corrections: {}, minimum: 0, foilDefault: false, sort: 'recent', saved: [] };
+export const EMPTY: ListsState = { entries: [], nextId: 1, corrections: {}, minimum: 0, foilDefault: false, saved: [] };
 export const MAX_QUANTITY = 9999;
 
 export type Bucket = 'above' | 'below' | 'notBuying';
@@ -176,11 +172,6 @@ export function parseLists(text: string): ListsState {
     const to = typeof value === 'string' ? value : value.uuid;
     if (from !== to) corrections[from] = to;
   }
-  return {
-    ...EMPTY,
-    ...saved,
-    corrections,
-    sort: SORT_ORDERS.find((o) => o === saved.sort) ?? EMPTY.sort,
-    saved: Array.isArray(saved.saved) ? saved.saved : [],
-  };
+  const { entries, nextId, minimum = EMPTY.minimum, foilDefault = EMPTY.foilDefault } = saved as ListsState;
+  return { entries, nextId, corrections, minimum, foilDefault, saved: Array.isArray(saved.saved) ? saved.saved : [] };
 }

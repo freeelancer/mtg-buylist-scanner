@@ -7,7 +7,6 @@ import { type ExportScope, toCsv } from '../lists/exportCsv';
 import { type Entry, formatPrice } from '../lists/model';
 import { Button } from './Button';
 import { Sheet } from './Sheet';
-import { SortPicker } from './SortPicker';
 import { colors } from './theme';
 
 interface Props {
@@ -22,7 +21,7 @@ const fileName = (name: string) => `${name.replace(/[^\p{L}\p{N} _-]+/gu, '-').t
 /** Writes the chosen cards to a CSV file and opens the phone's share menu. */
 export function ExportSheet({ name, entries, onClose }: Props) {
   const { catalog, prices, lists } = useAppData();
-  const { sort, minimum } = lists.state;
+  const { minimum } = lists.state;
   const [message, setMessage] = useState<string>();
   const [busy, setBusy] = useState(false);
   const priceMap = prices.data?.prices;
@@ -32,7 +31,7 @@ export function ExportSheet({ name, entries, onClose }: Props) {
     setBusy(true);
     setMessage(undefined);
     try {
-      const { csv, copies } = toCsv(entries, { scope, sort, minimum, prices: priceMap, find: (uuid) => catalog.find(uuid)?.printing });
+      const { csv, copies } = toCsv(entries, { scope, minimum, prices: priceMap, find: (uuid) => catalog.find(uuid)?.printing });
       if (!copies) {
         setMessage('There are no cards in that selection.');
         return;
@@ -51,7 +50,6 @@ export function ExportSheet({ name, entries, onClose }: Props) {
 
   return (
     <Sheet title="Export as spreadsheet (CSV)" onClose={onClose}>
-      <SortPicker value={sort} onChange={(order) => lists.configure({ sort: order })} />
       <Button label={minimum > 0 ? 'All buying, including below minimum' : 'Only cards being bought'} disabled={disabled} onPress={() => run('buying')} />
       {minimum > 0 && <Button label={`Only buying at ${formatPrice(minimum)} or more`} disabled={disabled} onPress={() => run('aboveMinimum')} />}
       <Button label="Everything, including not buying" disabled={disabled} onPress={() => run('all')} />

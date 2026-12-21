@@ -101,7 +101,7 @@ const db = new DatabaseSync(tmp);
 db.exec(`
   PRAGMA journal_mode = OFF; PRAGMA synchronous = OFF;
   CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL) WITHOUT ROWID;
-  CREATE TABLE sets (id INTEGER PRIMARY KEY, code TEXT NOT NULL, name TEXT NOT NULL, year INTEGER NOT NULL);
+  CREATE TABLE sets (id INTEGER PRIMARY KEY, code TEXT NOT NULL, name TEXT NOT NULL, year INTEGER NOT NULL, released TEXT NOT NULL);
   CREATE TABLE names (id INTEGER PRIMARY KEY, name TEXT NOT NULL);
   CREATE TABLE aliases (alias TEXT NOT NULL, name_id INTEGER NOT NULL, PRIMARY KEY (alias, name_id)) WITHOUT ROWID;
   CREATE TABLE cards (
@@ -110,7 +110,7 @@ db.exec(`
     finishes INTEGER NOT NULL, label TEXT NOT NULL, on_ck INTEGER NOT NULL);
   BEGIN;
 `);
-const addSet = db.prepare('INSERT INTO sets VALUES (?,?,?,?)');
+const addSet = db.prepare('INSERT INTO sets VALUES (?,?,?,?,?)');
 const addName = db.prepare('INSERT INTO names VALUES (?,?)');
 const addAlias = db.prepare('INSERT OR IGNORE INTO aliases VALUES (?,?)');
 const addCard = db.prepare('INSERT INTO cards VALUES (?,?,?,?,?,?,?,?,?,?)');
@@ -149,7 +149,7 @@ for (const card of parseCsv(cardsCsv)) {
   const bits = (finishes.includes('nonfoil') ? 1 : 0) | (finishes.includes('foil') ? 2 : 0) | (finishes.includes('etched') ? 4 : 0);
   if (!bits) continue;
   const year = Number(set.releaseDate.slice(0, 4));
-  const setId = idFor(setIds, set.code, (n) => addSet.run(n, set.code, set.name, year));
+  const setId = idFor(setIds, set.code, (n) => addSet.run(n, set.code, set.name, year, set.releaseDate));
   const artId = idFor(artIds, id.scryfallIllustrationId || `own:${card.uuid}`);
   addCard.run(card.uuid, nameId, setId, card.number, card.artist, artId, id.scryfallId, bits, labelFor(card, year), onCk ? 1 : 0);
   known.add(card.uuid);

@@ -1,4 +1,5 @@
 import type { Entry, ListsState, SavedList } from './model';
+import { type FindPrinting, sortEntries } from './sort';
 
 /** Puts lists together: the same printing and finish becomes one entry with the total quantity. */
 export function mergeEntries(groups: readonly Entry[][], firstId: number): Entry[] {
@@ -34,10 +35,10 @@ export function saveList(state: ListsState, name: string, sorted: Entry[], start
 }
 
 /** Adds one new list with the cards of all chosen lists; the originals stay. */
-export function combineLists(state: ListsState, ids: ReadonlySet<number>, name: string, now: Date): ListsState {
+export function combineLists(state: ListsState, ids: ReadonlySet<number>, name: string, find: FindPrinting, now: Date): ListsState {
   const chosen = state.saved.filter((l) => ids.has(l.id));
   if (chosen.length < 2) return state;
-  return store(state, name, mergeEntries(chosen.map((l) => l.entries), 1), now);
+  return store(state, name, sortEntries(mergeEntries(chosen.map((l) => l.entries), 1), find), now);
 }
 
 export function deleteLists(state: ListsState, ids: ReadonlySet<number>): ListsState {

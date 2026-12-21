@@ -8,7 +8,6 @@ import { Button } from '../components/Button';
 import { CardEntry } from '../components/CardEntry';
 import { ExportSheet } from '../components/ExportSheet';
 import { NameSheet } from '../components/NameSheet';
-import { SortPicker } from '../components/SortPicker';
 import { colors } from '../components/theme';
 import { VersionPicker } from '../components/VersionPicker';
 import { type Bucket, bucketOf, formatPrice, priceOf, setQuantity, setVersion, summarize } from '../lists/model';
@@ -31,8 +30,8 @@ export default function ListsScreen() {
   const tabs: Bucket[] = state.minimum > 0 ? ['above', 'below', 'notBuying'] : ['above', 'notBuying'];
   const tab = tabs.includes(chosen) ? chosen : 'above';
   const sorted = useMemo(
-    () => (catalog ? sortEntries(state.entries, state.sort, (uuid) => catalog.find(uuid)?.printing, priceMap) : state.entries),
-    [state.entries, state.sort, catalog, priceMap],
+    () => (catalog ? sortEntries(state.entries, (uuid) => catalog.find(uuid)?.printing) : state.entries),
+    [state.entries, catalog],
   );
   // Without prices nothing can be sorted yet, so show every card.
   const entries = useMemo(
@@ -73,9 +72,6 @@ export default function ListsScreen() {
         ) : (
           <Text style={styles.muted}>Prices are not loaded yet, so all cards are shown together.</Text>
         )}
-        <View style={styles.sort}>
-          <SortPicker value={state.sort} onChange={(sort) => lists.configure({ sort })} />
-        </View>
         {lists.error && <Text style={styles.error}>{lists.error}</Text>}
         <FlatList
           data={entries}
@@ -138,7 +134,6 @@ const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.background },
   fill: { flex: 1 },
   row: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8, padding: 8 },
-  sort: { paddingHorizontal: 8, paddingTop: 8 },
   list: { padding: 8, gap: 8 },
   card: { backgroundColor: colors.surface, borderRadius: 12, padding: 12, gap: 8 },
   empty: { color: colors.text, fontSize: 16, padding: 24, textAlign: 'center' },

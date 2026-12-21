@@ -12,7 +12,7 @@ import { combineLists, deleteLists, mergeEntries, reopenList } from '../lists/sa
 
 /** Saved lists: tick one or more to export, combine, edit or delete. */
 export default function SavedScreen() {
-  const { prices, lists } = useAppData();
+  const { catalog, prices, lists } = useAppData();
   const { saved, entries, minimum } = lists.state;
   const [ticked, setTicked] = useState<ReadonlySet<number>>(new Set());
   const [sheet, setSheet] = useState<'combine' | 'export'>();
@@ -81,7 +81,7 @@ export default function SavedScreen() {
       <Text style={styles.muted}>{chosen.length ? `${chosen.length} selected` : 'Tap lists to select them.'}</Text>
       <View style={styles.row}>
         <Button label="Export" disabled={!chosen.length} onPress={() => setSheet('export')} />
-        <Button label="Combine" disabled={chosen.length < 2} onPress={() => setSheet('combine')} />
+        <Button label="Combine" disabled={!catalog || chosen.length < 2} onPress={() => setSheet('combine')} />
         <Button label="Edit" disabled={chosen.length !== 1} onPress={edit} />
         <Button label="Delete" disabled={!chosen.length} onPress={remove} />
       </View>
@@ -92,7 +92,7 @@ export default function SavedScreen() {
             {
               label: 'Combine into a new list',
               run: (name) => {
-                lists.change(combineLists(lists.get().state, ids(), name, new Date()));
+                lists.change(combineLists(lists.get().state, ids(), name, (uuid) => catalog?.find(uuid)?.printing, new Date()));
                 setTicked(new Set());
                 setSheet(undefined);
               },

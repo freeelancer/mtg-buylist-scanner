@@ -89,7 +89,8 @@ function Scanner() {
       const add = ({ best, exact }: Ranking, artKnown: boolean) => {
         if (!best) return;
         const state = get().state;
-        const corrected = catalog.find(state.corrections[best.uuid] ?? '')?.printing;
+        // A clearly read printing always wins; earlier fixes only help with unclear ones.
+        const corrected = exact ? undefined : catalog.find(state.corrections[best.uuid] ?? '')?.printing;
         const printing = corrected ?? best;
         const uncertain = !exact && !corrected;
         // An unclear copy is assumed to match a card already scanned in the same finish.

@@ -1,0 +1,60 @@
+# Runs on every push to main. Code changes reach the phone as an app update;
+# a new APK is only built when something changed that an update cannot carry.
+name: Publish
+
+on:
+  push:
+    branches: ['main']
+    paths:
+      - '**'
+      - '!**/*.md'
+      - '!tests/**'
+      - '!scripts/**'
+
+jobs:
+  check:
+    name: Tests, types and lint
+    steps:
+      - uses: eas/checkout
+      - uses: eas/install_node_modules
+      - name: Typecheck
+        run: npm run typecheck
+      - name: Lint
+        run: npm run lint
+      - name: Tests
+        run: npm test
+
+  fingerprint:
+    name: Identify the native parts
+    needs: [check]
+    type: fingerprint
+    environment: production
+
+  find_build:
+    name: Look for a build with the same native parts
+    needs: [fingerprint]
+    type: get-build
+    params:
+      platform: android
+      profile: phone
+      fingerprint_hash: ${{ needs.fingerprint.outputs.android_fingerprint_hash }}
+      wait_for_in_progress: true
+
+  build:
+    name: Build a new APK
+    needs: [find_build]
+    if: ${{ !needs.find_build.outputs.build_id }}
+    type: build
+    params:
+      platform: android
+      profile: phone
+
+  update:
+    name: Publish an app update
+    needs: [find_build]
+    if: ${{ needs.find_build.outputs.build_id }}
+    type: update
+    environment: production
+    params:
+      platform: android
+      channel: phone

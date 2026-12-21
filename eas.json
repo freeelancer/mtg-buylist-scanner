@@ -1,15 +1,16 @@
 {
   "cli": {
-    "appVersionSource": "local"
+    "appVersionSource": "remote"
   },
   "build": {
     "phone": {
       "channel": "phone",
       "distribution": "internal",
-      "credentialsSource": "local",
       "android": {
         "gradleCommand": ":app:assembleRelease -PreactNativeArchitectures=arm64-v8a"
-      }
+      },
+      "autoIncrement": true,
+      "environment": "production"
     }
   }
 }

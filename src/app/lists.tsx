@@ -6,9 +6,14 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useAppData } from '../AppData';
 import { Button } from '../components/Button';
 import { CardEntry } from '../components/CardEntry';
+import { ExportSheet } from '../components/ExportSheet';
+import { NameSheet } from '../components/NameSheet';
+import { SortPicker } from '../components/SortPicker';
 import { colors } from '../components/theme';
 import { VersionPicker } from '../components/VersionPicker';
 import { type Bucket, bucketOf, formatPrice, priceOf, setQuantity, setVersion, summarize } from '../lists/model';
+import { defaultName, saveList } from '../lists/savedLists';
+import { sortEntries } from '../lists/sort';
 
 const TITLES: Record<Bucket, string> = { above: 'Buying', below: 'Below min', notBuying: 'Not buying' };
 const ignore = () => {};
@@ -19,16 +24,25 @@ export default function ListsScreen() {
   const { state } = lists;
   const [chosen, setChosen] = useState<Bucket>('above');
   const [pickingId, setPickingId] = useState<number>();
+  const [sheet, setSheet] = useState<'save' | 'export'>();
   const priceMap = prices.data?.prices;
   const summary = useMemo(() => priceMap && summarize(state, priceMap), [state, priceMap]);
 
   const tabs: Bucket[] = state.minimum > 0 ? ['above', 'below', 'notBuying'] : ['above', 'notBuying'];
   const tab = tabs.includes(chosen) ? chosen : 'above';
+  const sorted = useMemo(
+    () => (catalog ? sortEntries(state.entries, state.sort, (uuid) => catalog.find(uuid)?.printing, priceMap) : state.entries),
+    [state.entries, state.sort, catalog, priceMap],
+  );
   // Without prices nothing can be sorted yet, so show every card.
   const entries = useMemo(
-    () => (priceMap ? state.entries.filter((e) => bucketOf(priceOf(priceMap, e), state.minimum) === tab) : state.entries),
-    [state, priceMap, tab],
+    () => (priceMap ? sorted.filter((e) => bucketOf(priceOf(priceMap, e), state.minimum) === tab) : sorted),
+    [sorted, state.minimum, priceMap, tab],
   );
+  const save = (startNew: boolean) => (name: string) => {
+    lists.change(saveList(lists.get().state, name, sorted, startNew, new Date()));
+    setSheet(undefined);
+  };
   const picking = state.entries.find((e) => e.id === pickingId);
   const pickingName = picking && catalog?.find(picking.uuid)?.nameId;
 
@@ -39,6 +53,11 @@ export default function ListsScreen() {
           <Button label="Back to scan" onPress={() => router.back()} />
           <View style={styles.fill} />
           <Button label="Undo" disabled={!lists.canUndo} onPress={lists.undo} />
+        </View>
+        <View style={styles.row}>
+          <Button label="Save" disabled={!sorted.length} onPress={() => setSheet('save')} />
+          <Button label="Export" disabled={!sorted.length} onPress={() => setSheet('export')} />
+          <Button label={`Saved lists (${state.saved.length})`} onPress={() => router.push('/saved')} />
         </View>
         {summary ? (
           <>
@@ -54,6 +73,9 @@ export default function ListsScreen() {
         ) : (
           <Text style={styles.muted}>Prices are not loaded yet, so all cards are shown together.</Text>
         )}
+        <View style={styles.sort}>
+          <SortPicker value={state.sort} onChange={(sort) => lists.configure({ sort })} />
+        </View>
         {lists.error && <Text style={styles.error}>{lists.error}</Text>}
         <FlatList
           data={entries}
@@ -85,6 +107,17 @@ export default function ListsScreen() {
           }}
         />
       </KeyboardAvoidingView>
+      {sheet === 'save' && (
+        <NameSheet
+          title="Save these cards"
+          actions={[
+            { label: 'Save and start a new list', run: save(true) },
+            { label: 'Save and keep the cards here', run: save(false) },
+          ]}
+          onClose={() => setSheet(undefined)}
+        />
+      )}
+      {sheet === 'export' && <ExportSheet name={defaultName(new Date())} entries={state.entries} onClose={() => setSheet(undefined)} />}
       {picking && catalog && pickingName !== undefined && (
         <VersionPicker
           printings={catalog.printings(pickingName)}
@@ -105,6 +138,7 @@ const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.background },
   fill: { flex: 1 },
   row: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8, padding: 8 },
+  sort: { paddingHorizontal: 8, paddingTop: 8 },
   list: { padding: 8, gap: 8 },
   card: { backgroundColor: colors.surface, borderRadius: 12, padding: 12, gap: 8 },
   empty: { color: colors.text, fontSize: 16, padding: 24, textAlign: 'center' },

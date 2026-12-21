@@ -12,6 +12,18 @@ export interface Entry {
   artUnknown: boolean;
 }
 
+/** A named copy of scanned cards. */
+export interface SavedList {
+  id: number;
+  name: string;
+  /** ISO date and time. */
+  savedAt: string;
+  entries: Entry[];
+}
+
+export const SORT_ORDERS = ['recent', 'name', 'price', 'set'] as const;
+export type SortOrder = (typeof SORT_ORDERS)[number];
+
 export interface ListsState {
   entries: Entry[]; // most recently scanned first
   nextId: number;
@@ -20,9 +32,11 @@ export interface ListsState {
   /** Minimum buy price in cents; 0 means no minimum. */
   minimum: number;
   foilDefault: boolean;
+  sort: SortOrder;
+  saved: SavedList[]; // newest first
 }
 
-export const EMPTY: ListsState = { entries: [], nextId: 1, corrections: {}, minimum: 0, foilDefault: false };
+export const EMPTY: ListsState = { entries: [], nextId: 1, corrections: {}, minimum: 0, foilDefault: false, sort: 'recent', saved: [] };
 export const MAX_QUANTITY = 9999;
 
 export type Bucket = 'above' | 'below' | 'notBuying';
@@ -135,7 +149,7 @@ export interface Summary {
   value: number;
 }
 
-export function summarize({ entries, minimum }: ListsState, prices: Map<string, BuyPrices>): Summary {
+export function summarize({ entries, minimum }: Pick<ListsState, 'entries' | 'minimum'>, prices: Map<string, BuyPrices>): Summary {
   const summary: Summary = { counts: { above: 0, below: 0, notBuying: 0 }, value: 0 };
   for (const entry of entries) {
     const price = priceOf(prices, entry);
@@ -146,9 +160,9 @@ export function summarize({ entries, minimum }: ListsState, prices: Map<string, 
   return summary;
 }
 
-/** Puts the cards back as they were, keeping the current minimum and foil settings. */
+/** Puts the cards and saved lists back as they were, keeping the current settings. */
 export function restoreCards(state: ListsState, previous: ListsState): ListsState {
-  return { ...state, entries: previous.entries, corrections: previous.corrections };
+  return { ...state, entries: previous.entries, corrections: previous.corrections, saved: previous.saved };
 }
 
 /** Reads saved lists, throwing when the text is not a usable save. */
@@ -162,5 +176,11 @@ export function parseLists(text: string): ListsState {
     const to = typeof value === 'string' ? value : value.uuid;
     if (from !== to) corrections[from] = to;
   }
-  return { ...EMPTY, ...saved, corrections };
+  return {
+    ...EMPTY,
+    ...saved,
+    corrections,
+    sort: SORT_ORDERS.find((o) => o === saved.sort) ?? EMPTY.sort,
+    saved: Array.isArray(saved.saved) ? saved.saved : [],
+  };
 }

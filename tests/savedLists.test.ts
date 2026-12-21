@@ -1,0 +1,103 @@
+import { describe, expect, it } from 'vitest';
+import { toCsv } from '../src/lists/exportCsv';
+import { addScan, EMPTY, type Entry, type ListsState, parseLists, restoreCards, setQuantity } from '../src/lists/model';
+import { combineLists, deleteLists, mergeEntries, reopenList, saveList } from '../src/lists/savedLists';
+import { sortEntries } from '../src/lists/sort';
+import type { BuyPrices, Finish, Printing } from '../src/types';
+
+const now = new Date(2026, 11, 21, 9, 5);
+const printing = (uuid: string, name: string, setName: string, number: string): Printing => ({
+  uuid, name, setName, number, setCode: setName.slice(0, 3).toUpperCase(), year: 2020, artist: '', artId: 1, scryfallId: '', finishes: ['nonfoil', 'foil'], label: '', onCardKingdom: true,
+});
+const cards = new Map(
+  [printing('a', 'Bolt', 'Beta', '10'), printing('b', 'Arcane, "Odd"', 'Beta', '9'), printing('c', 'Zap', 'Alpha', 'A2')].map((p) => [p.uuid, p]),
+);
+const find = (uuid: string) => cards.get(uuid);
+const prices = new Map<string, BuyPrices>([['a', { nonfoil: 50, foil: 900 }], ['b', { nonfoil: 200 }]]);
+
+function scan(...items: [string, Finish, number][]): ListsState {
+  return items.reduce((s, [uuid, finish, n]) => {
+    const r = addScan(s, { uuid, finish, uncertain: false, artUnknown: false });
+    return setQuantity(r.state, r.entryId, n);
+  }, EMPTY);
+}
+const show = (entries: Entry[]) => entries.map((e) => `${e.uuid} ${e.finish} ${e.quantity}`);
+
+describe('sorting', () => {
+  const { entries } = scan(['a', 'nonfoil', 1], ['b', 'nonfoil', 1], ['c', 'nonfoil', 1], ['a', 'foil', 1]);
+  const order = (o: ListsState['sort']) => sortEntries(entries, o, find, prices).map((e) => e.uuid + e.finish[0]);
+  it('sorts by name, price, set and recency', () => {
+    expect(order('name')).toEqual(['bn', 'an', 'af', 'cn']);
+    expect(order('price')).toEqual(['af', 'bn', 'an', 'cn']);
+    expect(order('set')).toEqual(['cn', 'bn', 'an', 'af']); // number 9 before 10
+    expect(order('recent')).toEqual(['af', 'cn', 'bn', 'an']);
+  });
+});
+
+describe('saved lists', () => {
+  const first = scan(['a', 'nonfoil', 2], ['b', 'nonfoil', 1]);
+  it('saves and starts a new list, or keeps the cards', () => {
+    const kept = saveList(first, 'Binder', first.entries, false, now);
+    expect(kept.entries).toEqual(first.entries);
+    const fresh = saveList(first, '  ', first.entries, true, now);
+    expect(fresh.entries).toEqual([]);
+    expect(fresh.saved).toMatchObject([{ name: 'Cards 2026-12-21 09:05', entries: first.entries }]);
+    expect(saveList(EMPTY, 'x', [], true, now)).toBe(EMPTY);
+  });
+  it('combines lists without losing copies or the originals', () => {
+    let s = saveList(first, 'One', first.entries, true, now);
+    const more = scan(['a', 'nonfoil', 3], ['a', 'foil', 1]);
+    s = saveList({ ...s, entries: more.entries }, 'Two', more.entries, true, now);
+    const both = combineLists(s, new Set(s.saved.map((l) => l.id)), 'All', now);
+    expect(both.saved.map((l) => l.name)).toEqual(['All', 'Two', 'One']);
+    expect(show(both.saved[0].entries).sort()).toEqual(['a foil 1', 'a nonfoil 5', 'b nonfoil 1']);
+    expect(show(s.saved[1].entries)).toEqual(show(first.entries)); // originals untouched
+    expect(new Set(both.saved.map((l) => l.id)).size).toBe(3);
+    expect(combineLists(s, new Set([s.saved[0].id]), 'x', now)).toBe(s);
+  });
+  it('keeps a check-version warning when combining', () => {
+    const [e] = first.entries;
+    expect(mergeEntries([[e], [{ ...e, uncertain: true }]], 1)).toMatchObject([{ quantity: e.quantity * 2, uncertain: true }]);
+  });
+  it('reopens a list into the scan list with unique ids', () => {
+    const s = saveList(first, 'One', first.entries, true, now);
+    const busy = { ...s, entries: scan(['a', 'nonfoil', 1]).entries };
+    const back = reopenList(busy, s.saved[0].id);
+    expect(show(back.entries)).toEqual(['a nonfoil 3', 'b nonfoil 1']);
+    expect(back.saved).toEqual([]);
+    const ids = back.entries.map((e) => e.id);
+    expect(new Set(ids).size).toBe(ids.length);
+    expect(back.nextId).toBeGreaterThan(Math.max(...ids));
+  });
+  it('undo brings back deleted lists, and saves survive a restart', () => {
+    const s = saveList(first, 'One', first.entries, true, now);
+    const gone = deleteLists(s, new Set([s.saved[0].id]));
+    expect(gone.saved).toEqual([]);
+    expect(restoreCards(gone, s).saved).toEqual(s.saved);
+    expect(parseLists(JSON.stringify(s))).toEqual(s);
+  });
+  it('loads cards saved by versions without saved lists', () => {
+    const { saved: _, sort: __, ...old } = first;
+    expect(parseLists(JSON.stringify(old))).toEqual(first);
+  });
+});
+
+describe('export', () => {
+  const { entries } = scan(['c', 'nonfoil', 4], ['a', 'nonfoil', 2], ['b', 'nonfoil', 1]);
+  const options = { sort: 'name', minimum: 100, prices, find } as const;
+  it('writes every list, escaping commas and quotes', () => {
+    const { csv, copies } = toCsv(entries, { ...options, scope: 'all' });
+    expect(csv.split('\r\n')).toEqual([
+      'List,Quantity,Name,Set,Set code,Number,Finish,Buy price,Total,Note',
+      'Buying,1,"Arcane, ""Odd""",Beta,BET,9,nonfoil,2.00,2.00,',
+      '"Buying, below minimum",2,Bolt,Beta,BET,10,nonfoil,0.50,1.00,',
+      'Not buying,4,Zap,Alpha,ALP,A2,nonfoil,,,',
+      '',
+    ]);
+    expect(copies).toBe(7);
+  });
+  it('writes only the buylists', () => {
+    expect(toCsv(entries, { ...options, scope: 'buying' }).copies).toBe(3);
+    expect(toCsv(entries, { ...options, scope: 'aboveMinimum' }).copies).toBe(1);
+  });
+});

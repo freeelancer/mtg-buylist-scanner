@@ -1,0 +1,53 @@
+import type { Entry, ListsState, SavedList } from './model';
+
+/** Puts lists together: the same printing and finish becomes one entry with the total quantity. */
+export function mergeEntries(groups: readonly Entry[][], firstId: number): Entry[] {
+  const merged = new Map<string, Entry>();
+  for (const entry of groups.flat()) {
+    const key = `${entry.uuid}|${entry.finish}`;
+    const found = merged.get(key);
+    if (found) {
+      found.quantity += entry.quantity;
+      // Still worth checking when any of the copies was.
+      found.uncertain ||= entry.uncertain;
+      found.artUnknown ||= entry.artUnknown;
+    } else merged.set(key, { ...entry, id: firstId + merged.size });
+  }
+  return [...merged.values()];
+}
+
+const store = (state: ListsState, name: string, entries: Entry[], now: Date): ListsState => {
+  const list: SavedList = { id: state.nextId, name: name.trim() || defaultName(now), savedAt: now.toISOString(), entries };
+  return { ...state, nextId: state.nextId + 1, saved: [list, ...state.saved] };
+};
+
+export const defaultName = (now: Date) => {
+  const two = (n: number) => String(n).padStart(2, '0');
+  return `Cards ${now.getFullYear()}-${two(now.getMonth() + 1)}-${two(now.getDate())} ${two(now.getHours())}:${two(now.getMinutes())}`;
+};
+
+/** Saves the scanned cards, given in the order to keep; `startNew` also empties the scan list. */
+export function saveList(state: ListsState, name: string, sorted: Entry[], startNew: boolean, now: Date): ListsState {
+  if (!sorted.length) return state;
+  const next = store(state, name, sorted, now);
+  return startNew ? { ...next, entries: [] } : next;
+}
+
+/** Adds one new list with the cards of all chosen lists; the originals stay. */
+export function combineLists(state: ListsState, ids: ReadonlySet<number>, name: string, now: Date): ListsState {
+  const chosen = state.saved.filter((l) => ids.has(l.id));
+  if (chosen.length < 2) return state;
+  return store(state, name, mergeEntries(chosen.map((l) => l.entries), 1), now);
+}
+
+export function deleteLists(state: ListsState, ids: ReadonlySet<number>): ListsState {
+  return { ...state, saved: state.saved.filter((l) => !ids.has(l.id)) };
+}
+
+/** Moves a saved list back to the scan list, adding to any cards already there. */
+export function reopenList(state: ListsState, id: number): ListsState {
+  const list = state.saved.find((l) => l.id === id);
+  if (!list) return state;
+  const entries = mergeEntries([state.entries, list.entries], state.nextId);
+  return { ...deleteLists(state, new Set([id])), entries, nextId: state.nextId + entries.length };
+}

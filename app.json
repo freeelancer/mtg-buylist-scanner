@@ -2,7 +2,7 @@
   "expo": {
     "name": "MTG Buylist Scanner",
     "slug": "mtg-buylist-scanner",
-    "version": "1.3.0",
+    "version": "1.4.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "dark",
@@ -29,7 +29,7 @@
       "blockedPermissions": [
         "android.permission.RECORD_AUDIO"
       ],
-      "versionCode": 4
+      "versionCode": 5
     },
     "plugins": [
       "expo-asset",
@@ -53,7 +53,8 @@
         }
       ],
       "expo-router",
-      "expo-status-bar"
+      "expo-status-bar",
+      "expo-sharing"
     ],
     "scheme": "mtgbuylistscanner",
     "extra": {

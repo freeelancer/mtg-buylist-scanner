@@ -75,7 +75,7 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: 'lts/*', cache: npm }
       - uses: actions/setup-java@v4
-        with: { distribution: temurin, java-version: '17', cache: gradle }
+        with: { distribution: temurin, java-version: '17' }
       - run: npm ci
       - name: Set the build number
         run: |

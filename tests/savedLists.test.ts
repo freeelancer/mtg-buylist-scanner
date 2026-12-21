@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { toCsv } from '../src/lists/exportCsv';
 import { addScan, EMPTY, type Entry, type ListsState, parseLists, restoreCards, setQuantity } from '../src/lists/model';
-import { combineLists, deleteLists, mergeEntries, reopenList, saveList } from '../src/lists/savedLists';
+import { combineLists, deleteLists, mergeEntries, renameList, reopenList, saveList } from '../src/lists/savedLists';
 import { sortEntries } from '../src/lists/sort';
 import type { BuyPrices, Finish, Printing } from '../src/types';
 
@@ -68,6 +68,15 @@ describe('saved lists', () => {
     const ids = back.entries.map((e) => e.id);
     expect(new Set(ids).size).toBe(ids.length);
     expect(back.nextId).toBeGreaterThan(Math.max(...ids));
+  });
+  it('renames one list and ignores blank or unchanged names', () => {
+    let s = saveList(first, 'One', first.entries, false, now);
+    s = saveList(s, 'Two', first.entries, false, now);
+    const renamed = renameList(s, s.saved[1].id, '  Binder ');
+    expect(renamed.saved).toEqual([s.saved[0], { ...s.saved[1], name: 'Binder' }]);
+    expect(renameList(s, s.saved[1].id, '  ')).toBe(s);
+    expect(renameList(s, s.saved[1].id, 'One')).toBe(s);
+    expect(restoreCards(renamed, s).saved).toEqual(s.saved);
   });
   it('undo brings back deleted lists, and saves survive a restart', () => {
     const s = saveList(first, 'One', first.entries, true, now);

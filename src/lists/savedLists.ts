@@ -53,6 +53,13 @@ export function combineLists(state: ListsState, ids: ReadonlySet<number>, name: 
   return store(state, name, sortEntries(mergeEntries(chosen.map((l) => l.entries), 1), find), now, prices);
 }
 
+/** Gives a saved list another name; a blank name changes nothing. */
+export function renameList(state: ListsState, id: number, name: string): ListsState {
+  const clean = name.trim();
+  if (!clean || !state.saved.some((l) => l.id === id && l.name !== clean)) return state;
+  return { ...state, saved: state.saved.map((l) => (l.id === id ? { ...l, name: clean } : l)) };
+}
+
 export function deleteLists(state: ListsState, ids: ReadonlySet<number>): ListsState {
   return { ...state, saved: state.saved.filter((l) => !ids.has(l.id)) };
 }

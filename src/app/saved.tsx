@@ -11,7 +11,7 @@ import { colors } from '../components/theme';
 import { applyBackup, countCopies, makeBackup, readBackup } from '../lists/backup';
 import { formatChange, formatPrice, summarize } from '../lists/model';
 import { priceChanges } from '../lists/priceChanges';
-import { combineLists, defaultName, deleteLists, mergeEntries, reopenList } from '../lists/savedLists';
+import { combineLists, defaultName, deleteLists, mergeEntries, renameList, reopenList } from '../lists/savedLists';
 import { shareFile } from '../shareFile';
 
 /** Saved lists: tick one or more to export, combine, edit or delete. */
@@ -19,7 +19,7 @@ export default function SavedScreen() {
   const { catalog, prices, lists } = useAppData();
   const { saved, entries, minimum } = lists.state;
   const [ticked, setTicked] = useState<ReadonlySet<number>>(new Set());
-  const [sheet, setSheet] = useState<'combine' | 'export'>();
+  const [sheet, setSheet] = useState<'combine' | 'export' | 'rename'>();
   const chosen = useMemo(() => saved.filter((l) => ticked.has(l.id)), [saved, ticked]);
   const priceMap = prices.data?.prices;
   const inScan = countCopies(entries);
@@ -129,9 +129,26 @@ export default function SavedScreen() {
         <Button label="Export" disabled={!chosen.length} onPress={() => setSheet('export')} />
         <Button label="Combine" disabled={!catalog || chosen.length < 2} onPress={() => setSheet('combine')} />
         <Button label="Price changes" disabled={chosen.length !== 1} onPress={() => router.push({ pathname: '/changes', params: { id: chosen[0].id } })} />
+        <Button label="Rename" disabled={chosen.length !== 1} onPress={() => setSheet('rename')} />
         <Button label="Edit" disabled={chosen.length !== 1} onPress={edit} />
         <Button label="Delete" disabled={!chosen.length} onPress={remove} />
       </View>
+      {sheet === 'rename' && chosen.length === 1 && (
+        <NameSheet
+          title="Rename list"
+          initial={chosen[0].name}
+          actions={[
+            {
+              label: 'Save name',
+              run: (name) => {
+                lists.change(renameList(lists.get().state, chosen[0].id, name));
+                setSheet(undefined);
+              },
+            },
+          ]}
+          onClose={() => setSheet(undefined)}
+        />
+      )}
       {sheet === 'combine' && (
         <NameSheet
           title={`Combine ${chosen.length} lists`}

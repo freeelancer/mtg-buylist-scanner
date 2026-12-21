@@ -7,13 +7,15 @@ import { colors } from './theme';
 
 interface Props {
   title: string;
+  /** Name to start with; a name with today's date when left out. */
+  initial?: string;
   actions: { label: string; run: (name: string) => void }[];
   onClose: () => void;
 }
 
 /** Asks for a list name, then offers one or more ways to continue. */
-export function NameSheet({ title, actions, onClose }: Props) {
-  const [name, setName] = useState(() => defaultName(new Date()));
+export function NameSheet({ title, initial, actions, onClose }: Props) {
+  const [name, setName] = useState(() => initial ?? defaultName(new Date()));
   return (
     <Sheet title={title} onClose={onClose}>
       <TextInput style={styles.input} value={name} onChangeText={setName} selectTextOnFocus maxLength={60} accessibilityLabel="List name" />

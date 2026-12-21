@@ -11,12 +11,12 @@ export function useScanSounds(): (bucket: Bucket) => void {
     setAudioModeAsync({ playsInSilentMode: false, interruptionMode: 'mixWithOthers' }).catch(() => {});
   }, []);
   return useCallback(
-    (bucket) => {
-      const player = { above, below, notBuying }[bucket];
-      player
-        .seekTo(0)
-        .then(() => player.play())
-        .catch(() => {}); // a missing sound must never stop scanning
+    async (bucket) => {
+      try {
+        const player = { above, below, notBuying }[bucket];
+        await player.seekTo(0);
+        player.play();
+      } catch {} // a missing sound, or one closed with the screen, must never stop scanning
     },
     [above, below, notBuying],
   );

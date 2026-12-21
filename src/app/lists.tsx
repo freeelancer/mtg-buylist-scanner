@@ -1,6 +1,4 @@
-import Constants from 'expo-constants';
 import { router } from 'expo-router';
-import * as Updates from 'expo-updates';
 import { useMemo, useState } from 'react';
 import { FlatList, KeyboardAvoidingView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -17,13 +15,10 @@ import { sortEntries } from '../lists/sort';
 
 const TITLES: Record<Bucket, string> = { above: 'Buying', below: 'Below min', notBuying: 'Not buying' };
 const ignore = () => {};
-/** Tells an update apart from the version that was installed. */
-const updated = Updates.isEmbeddedLaunch ? undefined : Updates.createdAt;
-const version = `Version ${Constants.expoConfig?.version}${updated ? `, updated ${updated.toLocaleString()}` : ''}`;
 
 /** Every saved card, split into the three lists. */
 export default function ListsScreen() {
-  const { catalog, cards, prices, lists } = useAppData();
+  const { catalog, prices, lists } = useAppData();
   const { state } = lists;
   const [chosen, setChosen] = useState<Bucket>('above');
   const [pickingId, setPickingId] = useState<number>();
@@ -47,7 +42,6 @@ export default function ListsScreen() {
     lists.change(saveList(lists.get().state, name, sorted, startNew, new Date(), prices.data));
     setSheet(undefined);
   };
-  const footer = `${version}. ${cards.update ?? (cards.date ? `Cards up to ${cards.date}.` : '')}`;
   const picking = state.entries.find((e) => e.id === pickingId);
   const pickingName = picking && catalog?.find(picking.uuid)?.nameId;
 
@@ -55,7 +49,7 @@ export default function ListsScreen() {
     <SafeAreaView style={styles.screen}>
       <KeyboardAvoidingView style={styles.fill} behavior="padding">
         <View style={styles.row}>
-          <Button label="Back to scan" onPress={() => router.back()} />
+          <Button label="Back" onPress={() => router.back()} />
           <View style={styles.fill} />
           <Button label="Undo" disabled={!lists.canUndo} onPress={lists.undo} />
         </View>
@@ -89,7 +83,6 @@ export default function ListsScreen() {
           keyboardShouldPersistTaps="handled"
           contentContainerStyle={styles.list}
           ListEmptyComponent={<Text style={styles.empty}>{lists.ready ? 'No cards here yet.' : 'Loading your cards...'}</Text>}
-          ListFooterComponent={<Text style={styles.muted}>{footer}</Text>}
           renderItem={({ item }) => {
             const printing = catalog?.find(item.uuid)?.printing;
             return (

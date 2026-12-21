@@ -36,7 +36,7 @@ export default function SavedScreen() {
     const [list] = chosen;
     const open = () => {
       lists.change(reopenList(lists.get().state, list.id));
-      router.back();
+      router.dismissTo('/lists');
     };
     if (!inScan) return open();
     Alert.alert('Add to your current cards?', `You have ${inScan} cards that are not in a saved list. "${list.name}" will be added to them.`, [
